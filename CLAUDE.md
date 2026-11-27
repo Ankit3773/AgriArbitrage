@@ -59,8 +59,9 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   skip those parts; cards must degrade gracefully (hide that row) instead of erroring.
 - `VALID_CROPS` adds Rice and Garlic, and `VALID_MANDIS` adds Mumbai, Ahmedabad, Lucknow, Bangalore, but the
   pipeline has no data for them. The chat layer must narrow scope to config.py names (rule 9).
-- The system prompt already says "reply in Hindi or Punjabi if the farmer writes in it"; there is no other
-  multilingual handling.
+- Multilingual (phase 3): all language data lives in `lang_data.py` (synonyms, local names, UI strings,
+  offline templates in en/hi/pa). `run_chat(..., lang=None)` takes the picker language (optional kwarg);
+  `/api/chat` reads `lang` from the body; chat UI strings are served as `/chat_i18n.js`.
 
 ### dashboard.py
 - Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
@@ -102,7 +103,7 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
 2. **Provider layer:** Gemini (primary, google-genai function calling) → Groq → offline rule-based tool calls;
    `DEMO_MODE=1` forces offline; 12 s timeout + 1 retry per provider; `GET /api/health` reports the active
    provider and data source.
-3. **Multilingual:** en/hi/pa language picker; synonym map for crops/mandis/intents incl. Hinglish,
+3. ✅ **Multilingual:** en/hi/pa language picker; synonym map for crops/mandis/intents incl. Hinglish,
    Devanagari and Gurmukhi; Indian number format (e.g. ₹1,23,456); unsupported-scope replies in all 3 languages.
 4. **Voice:** Web Speech API mic input + `speechSynthesis` spoken replies; Hindi voice fallback for Punjabi.
 5. **Cards + farmer mode:** cards built from tool JSON (numbers never from LLM text), data-source badge,
