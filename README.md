@@ -159,6 +159,121 @@ Generated outputs are stored in the `results/` directory.
 - Improved forecasting using advanced machine learning and deep learning models.
 - Deployment as a cloud-based agricultural decision-support platform.
 
+## 🗣️ Chat Layer: Multilingual Voice Assistant (contributed by Ankit)
+
+AgriBot, the chat panel on the dashboard (🌾 button), now answers farmers in **English, Hindi and
+Punjabi**, by typing or by voice, and shows its answer as a **recommendation card**. It sits on top of
+the existing pipeline: it only reads the CSVs in `results/` and never changes the ML code.
+
+The one rule behind every design choice: **every number a farmer sees (price, profit, distance, days,
+accuracy) comes from a tool result, never from LLM text.** The LLM only chooses which tool to call and
+words the answer; cards are built straight from the tool JSON.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U["Farmer<br/>(type / 🎤 voice / farmer-mode form)"] --> UI["Chat panel<br/>dashboard.py"]
+    UI -->|"POST /api/chat<br/>{message, lang, history, form?}"| RC["run_chat()<br/>chat_engine.py"]
+    RC --> SC{"Supported?<br/>chat_scope.py"}
+    SC -- "no (Rice, Mumbai…)" --> NS["Polite 'not supported yet'<br/>in en / hi / pa"]
+    SC -- "farmer-mode form" --> OB
+    SC -- yes --> PC["Provider chain<br/>llm_provider.py"]
+    PC --> G["1. Gemini<br/>(google-genai)"]
+    G -. "fail / 12 s timeout, after 1 retry" .-> Q["2. Groq<br/>(if key set)"]
+    Q -. "fail / timeout, after 1 retry" .-> OB["3. Offline rule-based bot<br/>offline_bot.py"]
+    G & Q & OB --> T["tool_* functions<br/>chat_engine.py"]
+    T --> CSV[("results/*.csv<br/>+ live Agmarknet")]
+    T --> CARD["Card builder<br/>chat_cards.py"]
+    RC --> R["{reply, card, tools_used,<br/>provider, lang, data_source}"]
+    CARD --> R
+    R --> UI
+    UI --> V["🔊 Read aloud / Suno<br/>speechSynthesis"]
+```
+
+### Provider fallback chain
+
+| Order | Provider | Used when | Config (`.env`) |
+|---|---|---|---|
+| 1 | Gemini (function calling, `google-genai`) | `GEMINI_API_KEY` is set | `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| 2 | Groq (`openai/gpt-oss-120b`) | `GROQ_API_KEY` is set | `GROQ_API_KEY` |
+| 3 | Offline rule-based bot | always last; only one when `DEMO_MODE=1` | none |
+
+Each LLM provider gets a **12 s timeout and 1 retry** before the next one is tried. A bad key or
+unknown model is not retried. The offline bot needs no internet and no key: it detects crop, mandi,
+quantity and intent with synonym lists and calls the same tools directly, so **the chat always
+answers**. `GET /api/health` shows the active provider, the chain, recent provider errors and the data
+source.
+
+### Languages
+
+- Language picker in the chat header: English, हिन्दी, ਪੰਜਾਬੀ. Replies come back in the picked
+  language even if the farmer writes in another one.
+- Understands English, **Hinglish** (`pyaz amritsar se kahan bechu`), Devanagari and Gurmukhi, plus
+  common spelling mistakes (`potatoe`, `amritsr`, `jaipr`).
+- Crop and mandi names are shown in the farmer's language; money uses Indian grouping (₹1,23,456).
+- Only crops and mandis that have data (`config.py`: Potato, Onion, Tomato, Wheat; Amritsar, Jalandhar,
+  Ludhiana, Phagwara → Delhi, Chandigarh, Jaipur) are offered. Anything else gets a polite reply that
+  lists what is supported.
+- All language data lives in `lang_data.py`.
+
+### Cards and farmer mode
+
+- When a recommendation or forecast tool runs, `/api/chat` also returns a `card`: crop, quantity,
+  origin, best mandi (highlighted), net profit per quintal, total for the quantity, distance, days,
+  best day to sell, price at the farmer's own mandi and a top-3 mandi bar comparison.
+- If `table_best_time_to_sell.csv` or `table_multi_mandi_comparison.csv` is missing, that row is simply
+  hidden.
+- Badge: **Demo data** when the pipeline ran on synthetic data, **Live Agmarknet data** when it ran on
+  real data.
+- **🔊 Suno** reads a one-line summary of the card in the farmer's language.
+- **👨‍🌾 Farmer mode**: crop dropdown, quantity in quintal and origin mandi (supported values only,
+  local names) → instant card, no LLM needed. Follow-ups such as "aur Delhi mein?" reuse the crop,
+  mandi and quantity from the conversation. Quick-reply chips suggest the next question.
+- Works on a phone-width screen (380 px) with big tap targets.
+
+### Voice flow
+
+1. 🎤 mic button → browser `SpeechRecognition` in `en-IN` / `hi-IN` / `pa-IN` → text appears in the
+   input and is sent automatically.
+2. The reply text (and the card summary on **Suno**) is cleaned (markdown, emoji, `qtl` → "quintal")
+   and spoken with `speechSynthesis`. Digits are never changed.
+3. 🔊 in the header turns automatic read-aloud on or off; each reply has its own replay button.
+4. Punjabi: if the device has no Punjabi voice, the text is transliterated Gurmukhi → Devanagari and
+   read with a Hindi voice (a one-time note says so).
+
+Manual voice test steps: [`VOICE_TEST_CHECKLIST.md`](VOICE_TEST_CHECKLIST.md).
+
+### How to run
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # add GEMINI_API_KEY (and optionally GROQ_API_KEY, DATA_GOV_API_KEY)
+python3 dashboard.py          # open http://localhost:8000 in Chrome, click 🌾
+python3 -m pytest             # 50 chat-layer tests, offline, no network needed
+```
+
+**`DEMO_MODE=1`** in `.env` forces the offline bot: no LLM calls and no API keys needed. Use it for a
+demo on unreliable Wi-Fi. The cards, languages, farmer mode and read-aloud all work the same; only
+the reply wording is template-based instead of LLM-written.
+
+### Honest limitations
+
+- **Browser speech support:** voice input works in Google Chrome (and Edge) only; Firefox and Safari
+  have no `SpeechRecognition`, so the mic button is hidden and a "use Chrome" hint is shown. Chrome's
+  recognition sends audio to Google and needs internet. The mic only works on `localhost` or HTTPS.
+- **Punjabi voice:** most laptops have no Punjabi (`pa-IN`) text-to-speech voice, so Punjabi is read by
+  a Hindi voice after transliteration. It is understandable but the accent is Hindi. Punjabi speech
+  recognition quality is lower than Hindi or English.
+- **Synthetic vs real data:** the current `results/` were produced from **synthetic demo data**
+  (`results/progress_summary.txt` says `Data source : synthetic`), so forecasts, profits and accuracy
+  are demonstrations, not market advice. The chat says so in its answers and the card shows a
+  "Demo data" badge. Only the "today's price" answers from the live Agmarknet API are real prices, and
+  they are labelled separately.
+- Only 4 crops and 7 mandis are covered, because the pipeline only has data for those.
+- LLM wording can vary between runs; the numbers cannot, because they come from the tools.
+
 ## 👨‍💻 Author
 
 **Nitin Sheshma**
