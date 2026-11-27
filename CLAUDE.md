@@ -10,11 +10,13 @@ assistant (`chat_engine.py`). Our work: add a multilingual (English/Hindi/Punjab
 
 ## How to run
 ```bash
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # fill GROQ_API_KEY (chat) and DATA_GOV_API_KEY (optional, real data)
-python main.py                # pipeline on cached data (~15 min); --refresh fetches fresh API data
-python dashboard.py           # http://localhost:8000
+cp .env.example .env          # GEMINI_API_KEY, GEMINI_MODEL, GROQ_API_KEY (optional), DATA_GOV_API_KEY (optional), DEMO_MODE
+python3 main.py               # pipeline on cached data (~15 min); --refresh fetches fresh API data
+python3 dashboard.py          # http://localhost:8000
 ```
+Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
 
 ## HARD RULES
 1. **Never modify** these files/dirs: `price_prediction.py`, `mandi_comparison.py`, `mandi_recommendation.py`,
@@ -31,6 +33,14 @@ python dashboard.py           # http://localhost:8000
 6. Every number shown to a farmer (price, profit, distance, days, accuracy) must come from a tool result,
    never from LLM text. Translation/voice layers must not alter numbers.
 7. Commit after every working step.
+8. **Provider chain:** Gemini is primary (`GEMINI_API_KEY`, `GEMINI_MODEL` in `.env`, official `google-genai`
+   SDK with function calling) → Groq (only if `GROQ_API_KEY` is set) → OFFLINE rule-based mode that calls the
+   `tool_*` functions directly with no LLM. `DEMO_MODE=1` in `.env` forces offline mode. Each provider gets a
+   12 s timeout + 1 retry before falling to the next. The chat must always answer, even with no keys/network.
+9. **Supported scope = only what has data:** crops and mandis from `config.py` (`CROPS`, `BUY_MANDIS`,
+   `SELL_MANDIS`). The chat, offline parser, suggestion chips and farmer-mode dropdowns offer only these.
+   Anything else (Rice, Garlic, Mumbai, ...) gets a polite reply in the farmer's language that it is not
+   supported yet, listing what is. Handle this in the chat layer; never edit `config.py`.
 
 ## Key facts
 ### chat_engine.py
@@ -44,10 +54,11 @@ python dashboard.py           # http://localhost:8000
 - Per-IP rate limit in `check_rate_limit` (10 requests / 60 s, in-memory).
 - `calculate_profit` delegates to `profit_calculator.calculate_net_profit` (fallback inline formula if import fails).
 - Tools read CSVs from `results/`: `arbitrage_recommendation_latest.csv`, `table_model_comparison.csv`,
-  `table_arbitrage_backtest.csv`, and also `table_multi_mandi_comparison.csv` and `table_best_time_to_sell.csv`,
-  **which are not in the current `results/` folder** (the tools fall back or skip those parts).
+  `table_arbitrage_backtest.csv`, `table_multi_mandi_comparison.csv` and `table_best_time_to_sell.csv`.
+- **`table_multi_mandi_comparison.csv` and `table_best_time_to_sell.csv` may be missing.** Tools fall back or
+  skip those parts; cards must degrade gracefully (hide that row) instead of erroring.
 - `VALID_CROPS` adds Rice and Garlic, and `VALID_MANDIS` adds Mumbai, Ahmedabad, Lucknow, Bangalore, but the
-  pipeline has no data for them, so those return "no data" errors.
+  pipeline has no data for them. The chat layer must narrow scope to config.py names (rule 9).
 - The system prompt already says "reply in Hindi or Punjabi if the farmer writes in it"; there is no other
   multilingual handling.
 
@@ -88,8 +99,13 @@ python dashboard.py           # http://localhost:8000
 
 ## Planned phases
 1. ✅ Setup: git baseline + this file.
-2. Provider layer: abstract the LLM call out of `run_chat` (Groq default, others via `.env`), same tools.
-3. Multilingual: Hindi / Punjabi / English (detect, answer in the farmer's language, numbers untouched).
-4. Voice: speech input and spoken replies in the browser (Web Speech API, no build step).
-5. Cards + farmer mode: render tool results as structured cards (numbers from tool JSON), simple farmer UI.
-6. Tests + docs: unit tests for tools/provider/language handling, README section for the chat layer.
+2. **Provider layer:** Gemini (primary, google-genai function calling) → Groq → offline rule-based tool calls;
+   `DEMO_MODE=1` forces offline; 12 s timeout + 1 retry per provider; `GET /api/health` reports the active
+   provider and data source.
+3. **Multilingual:** en/hi/pa language picker; synonym map for crops/mandis/intents incl. Hinglish,
+   Devanagari and Gurmukhi; Indian number format (e.g. ₹1,23,456); unsupported-scope replies in all 3 languages.
+4. **Voice:** Web Speech API mic input + `speechSynthesis` spoken replies; Hindi voice fallback for Punjabi.
+5. **Cards + farmer mode:** cards built from tool JSON (numbers never from LLM text), data-source badge,
+   missing-CSV rows hidden, mobile-friendly farmer mode with config.py-only dropdowns.
+6. **Tests + docs:** offline-mode tests in 3 languages, provider fallback tests, README section,
+   `CHANGES_CHAT_LAYER.md`.
