@@ -84,6 +84,14 @@ def configured_providers() -> list:
     return chain
 
 
+def _live_price_health() -> dict:
+    """DATA_GOV_API_KEY status for /api/health: configured yes/no only, never the key."""
+    return {
+        "source": "Agmarknet (data.gov.in)",
+        "data_gov_api_key_configured": bool(_env("DATA_GOV_API_KEY")),
+    }
+
+
 def health() -> dict:
     chain = configured_providers()
     with _state_lock:
@@ -101,6 +109,7 @@ def health() -> dict:
         "timeout_s": PROVIDER_TIMEOUT_S,
         "retries": PROVIDER_RETRIES,
         "data_source": get_data_source(),
+        "live_prices": _live_price_health(),
         "supported": {
             "crops": SUPPORTED_CROPS,
             "buy_mandis": SUPPORTED_BUY_MANDIS,
@@ -154,8 +163,9 @@ def _system_text(messages: list, lang: str) -> str:
     ]
     src = get_data_source()
     if src == "synthetic":
-        extra.append("DATA SOURCE: the numbers come from SYNTHETIC demo data, not live mandi prices. "
-                     "Say this briefly in one short line.")
+        extra.append("DATA SOURCE: forecasts, recommendations, profits and model accuracy come from SYNTHETIC "
+                     "demo data. Say this briefly in one short line. Only get_live_price 'live' results are "
+                     "real (today's Agmarknet prices); label them separately.")
     if lang in LANG_NAMES:
         extra.append(f"Reply in {LANG_NAMES[lang]}. Keep all numbers in digits exactly as the tools return them.")
     return "\n\n".join(sys_parts + extra)

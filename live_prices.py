@@ -1,0 +1,240 @@
+"""
+live_prices.py
+==============
+Today's REAL mandi prices from the data.gov.in Agmarknet "current daily price"
+API (resource 9ef84268-d588-465a-a308-a864a43d0070), for the chat layer.
+
+- Key: DATA_GOV_API_KEY from .env (never hardcoded, never returned).
+- Scope: only config.py crops and mandis (CROPS, BUY_MANDIS, SELL_MANDIS).
+- Agmarknet market/district names are mapped to config.py mandis with
+  data_loader._match_canonical_mandi (imported, data_loader.py is not edited).
+- One API call per (crop, state), 10 s timeout, results cached in memory for
+  30 minutes (failures for 60 s, so a dead API does not slow every chat turn).
+- If the API fails or has no row for today, the result says so honestly
+  ("available": False). It never invents a price.
+"""
+
+import logging
+import os
+import threading
+import time
+from datetime import date
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / ".env", override=False)
+except ImportError:
+    pass
+
+try:
+    from config import ALL_MANDIS, CROPS
+except ImportError:  # keep the chat alive even if config.py cannot be imported
+    CROPS = {"Potato": {}, "Onion": {}, "Tomato": {}, "Wheat": {}}
+    ALL_MANDIS = {
+        "Amritsar": {"state": "Punjab"}, "Jalandhar": {"state": "Punjab"},
+        "Ludhiana": {"state": "Punjab"}, "Phagwara": {"state": "Punjab"},
+        "Delhi": {"state": "Delhi"}, "Chandigarh": {"state": "Punjab"},
+        "Jaipur": {"state": "Rajasthan"},
+    }
+
+try:  # reuse the pipeline's URL, headers and market matching (read-only import)
+    from data_loader import AGMARKNET_URL, HEADERS, MARKET_ALIASES, _match_canonical_mandi, _parse_date
+except Exception:  # pragma: no cover - data_loader needs pandas; degrade gracefully
+    AGMARKNET_URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+    HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    MARKET_ALIASES = {}
+    _match_canonical_mandi = None
+    _parse_date = None
+
+SOURCE_LABEL = "Agmarknet (data.gov.in)"
+TIMEOUT_S = 10
+CACHE_TTL_S = 30 * 60
+FAIL_TTL_S = 60
+PAGE_LIMIT = 2000          # one page per (crop, state); offset paging is unreliable
+MIN_VALID_PRICE = 50.0     # Agmarknet has placeholder rows like 0.01 Rs/qtl
+
+# Agmarknet uses these state names; Chandigarh APMC is its own UT there.
+_EXTRA_STATES = {"Chandigarh": ["Chandigarh"], "Delhi": ["NCT of Delhi"]}
+
+_cache: dict = {}
+_lock = threading.Lock()
+
+
+def api_key_configured() -> bool:
+    return bool((os.environ.get("DATA_GOV_API_KEY") or "").strip())
+
+
+def _states_for(mandis: list) -> list:
+    states = []
+    for m in mandis:
+        for s in [ALL_MANDIS[m]["state"]] + _EXTRA_STATES.get(m, []):
+            if s not in states:
+                states.append(s)
+    return states
+
+
+def _to_float(v):
+    try:
+        return float(str(v).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _fetch_state(crop: str, state: str) -> dict:
+    """{'ok': bool, 'records': [...], 'error': str|None}; cached per (crop, state)."""
+    key = (crop, state)
+    now = time.time()
+    with _lock:
+        hit = _cache.get(key)
+        if hit and now - hit["at"] < (CACHE_TTL_S if hit["ok"] else FAIL_TTL_S):
+            return hit
+
+    api_key = (os.environ.get("DATA_GOV_API_KEY") or "").strip()
+    if not api_key:
+        out = {"ok": False, "records": [], "error": "DATA_GOV_API_KEY is not set", "at": now}
+    else:
+        try:
+            import requests
+            resp = requests.get(
+                AGMARKNET_URL,
+                params={"api-key": api_key, "format": "json", "limit": PAGE_LIMIT,
+                        "filters[commodity]": crop, "filters[state]": state},
+                headers=HEADERS, timeout=TIMEOUT_S,
+            )
+            if resp.status_code != 200:
+                out = {"ok": False, "records": [], "error": f"HTTP {resp.status_code}", "at": now}
+            else:
+                out = {"ok": True, "records": resp.json().get("records", []) or [], "error": None, "at": now}
+        except Exception as e:
+            out = {"ok": False, "records": [], "error": f"{type(e).__name__}", "at": now}
+    if not out["ok"]:
+        logging.warning(f"[live_prices] {crop}/{state} failed: {out['error']}")
+    with _lock:
+        _cache[key] = out
+    return out
+
+
+def _match(market: str, district: str, state: str):
+    if _match_canonical_mandi is not None:
+        return _match_canonical_mandi(market, district, state)
+    text = f"{market} {district}".lower()
+    return next((m for m in ALL_MANDIS if m.lower() in text), None)
+
+
+def _is_main_market(mandi: str, market: str) -> bool:
+    """True when the Agmarknet market itself is the mandi's town (not another market in its district)."""
+    aliases = MARKET_ALIASES.get(mandi, [mandi])
+    return any(a.lower() in market.lower() for a in aliases)
+
+
+def _parse_day(s: str):
+    if _parse_date is not None:
+        ts = _parse_date(s)
+        return ts.date() if ts is not None else None
+    try:
+        d, m, y = s.strip().split("/")
+        return date(int(y), int(m), int(d))
+    except Exception:
+        return None
+
+
+def get_live_mandi_prices(crop: str, mandi: str | None = None) -> dict:
+    """
+    Today's real Agmarknet prices (Rs/quintal) for a config.py crop at one
+    config.py mandi, or at every config.py mandi when mandi is None.
+
+    Returns
+    -------
+    {
+      "crop", "mandi" (or None), "source": "Agmarknet (data.gov.in)", "today": "YYYY-MM-DD",
+      "available": bool,                 # True only if at least one row is dated today
+      "arrival_date": "DD/MM/YYYY" | None,
+      "prices": [ {mandi, market, district, state, variety, min_price_rs_qtl,
+                   max_price_rs_qtl, modal_price_rs_qtl, arrival_date, main_market} ],
+      "mandis_without_data": [...],      # asked-for mandis with no row today
+      "api_ok": bool, "message": str
+    }
+    """
+    crop = (crop or "").strip().title()
+    today = date.today()
+    base = {"crop": crop, "mandi": mandi, "source": SOURCE_LABEL, "today": today.isoformat(),
+            "available": False, "arrival_date": None, "prices": [], "mandis_without_data": []}
+
+    if crop not in CROPS:
+        return {**base, "api_ok": False, "error": f"Crop '{crop}' is not supported. Supported: {list(CROPS)}"}
+    if mandi is not None:
+        mandi = mandi.strip().title()
+        if mandi not in ALL_MANDIS:
+            return {**base, "api_ok": False,
+                    "error": f"Mandi '{mandi}' is not supported. Supported: {list(ALL_MANDIS)}"}
+        base["mandi"] = mandi
+    targets = [mandi] if mandi else list(ALL_MANDIS)
+
+    if not api_key_configured():
+        return {**base, "api_ok": False, "mandis_without_data": targets,
+                "message": "Live prices are not configured (DATA_GOV_API_KEY missing), so there is "
+                           f"no live price for {crop} today."}
+
+    rows, api_ok, errors = [], False, []
+    for state in _states_for(targets):
+        res = _fetch_state(crop, state)
+        if not res["ok"]:
+            errors.append(res["error"])
+            continue
+        api_ok = True
+        for r in res["records"]:
+            market = str(r.get("market", "")).strip()
+            district = str(r.get("district", "")).strip()
+            st = str(r.get("state", state)).strip()
+            canon = _match(market, district, st)
+            if canon not in targets:
+                continue
+            modal = _to_float(r.get("modal_price"))
+            if modal is None or modal < MIN_VALID_PRICE:
+                continue
+            day = _parse_day(str(r.get("arrival_date", "")))
+            if day != today:
+                continue
+            p_min = _to_float(r.get("min_price"))
+            p_max = _to_float(r.get("max_price"))
+            rows.append({
+                "mandi": canon,
+                "market": market,
+                "district": district,
+                "state": st,
+                "variety": str(r.get("variety", "")).strip(),
+                "min_price_rs_qtl": p_min if p_min and p_min >= MIN_VALID_PRICE else modal,
+                "max_price_rs_qtl": p_max if p_max and p_max >= MIN_VALID_PRICE else modal,
+                "modal_price_rs_qtl": modal,
+                "arrival_date": str(r.get("arrival_date", "")).strip(),
+                "main_market": _is_main_market(canon, market),
+            })
+
+    if not api_ok:
+        return {**base, "api_ok": False, "mandis_without_data": targets,
+                "message": f"The Agmarknet live price service is not reachable right now ({errors[0] if errors else 'error'}), "
+                           f"so there is no live price for {crop} today."}
+
+    # Main town market first, then by market name, per mandi in config order.
+    order = {m: i for i, m in enumerate(targets)}
+    rows.sort(key=lambda x: (order[x["mandi"]], not x["main_market"], x["market"]))
+    have = {x["mandi"] for x in rows}
+    missing = [m for m in targets if m not in have]
+    if not rows:
+        where = mandi or "any supported mandi"
+        return {**base, "api_ok": True, "mandis_without_data": missing,
+                "message": f"No live price for {crop} in {where} today on Agmarknet."}
+    return {**base, "api_ok": True, "available": True, "arrival_date": rows[0]["arrival_date"],
+            "prices": rows, "mandis_without_data": missing,
+            "message": f"Today's real prices for {crop} from Agmarknet."}
+
+
+if __name__ == "__main__":  # quick manual check: python3 live_prices.py Onion Ludhiana
+    import json
+    import sys
+    print(json.dumps(get_live_mandi_prices(sys.argv[1] if len(sys.argv) > 1 else "Onion",
+                                           sys.argv[2] if len(sys.argv) > 2 else None),
+                     indent=2, ensure_ascii=False))

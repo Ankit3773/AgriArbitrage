@@ -35,6 +35,13 @@ _INTENTS = [
                        "कहाँ", "कहां", "बेच", "ਕਿੱਥੇ", "ਵੇਚ"]),
 ]
 
+# Live (today's real Agmarknet) price: a "today/live" word together with a price word,
+# or an explicit "live price"/"mandi rate today" style phrase.
+_TODAY_WORDS = ["today", "aaj", "aajka", "abhi", "current", "live", "latest",
+                "आज", "अभी", "ਅੱਜ", "ਅਜ", "ਹੁਣ"]
+_PRICE_WORDS = ["price", "rate", "bhav", "bhaav", "bhaw", "daam", "dam", "mandi rate",
+                "भाव", "दाम", "रेट", "कीमत", "ਭਾਅ", "ਰੇਟ", "ਕੀਮਤ"]
+
 _QTY_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ)(?![a-z])"
 )
@@ -47,9 +54,16 @@ def _has(text: str, word: str) -> bool:
     return word in text
 
 
+def _is_live_price(t: str) -> bool:
+    return any(_has(t, w) for w in _TODAY_WORDS) and any(_has(t, w) for w in _PRICE_WORDS)
+
+
 def detect_intent(text: str) -> str:
     t = normalize_text(text)
     for intent, words in _INTENTS:
+        # "today's price" beats the generic price forecast; profit/timing/accuracy questions stay as they are.
+        if intent == "forecast" and _is_live_price(t):
+            return "live_price"
         if any(_has(t, w) for w in words):
             return intent
     return "where_to_sell"
@@ -101,6 +115,7 @@ def parse(message: str, history: list | None = None) -> dict:
         "origin_mandi": origin,
         "origin_assumed": origin is None,
         "sell_mandi": sell,
+        "mandi": mandis[0] if mandis else None,
         "intent": detect_intent(message),
         "prices": parse_prices(message),
     }
@@ -314,7 +329,54 @@ def _model_info(p, tools, results):
     return _footer(lines)
 
 
+def _live_price(p, tools, results):
+    from chat_engine import tool_get_live_price
+    mandi = p["mandi"]
+    args = {"crop": p["crop"]} | ({"mandi": mandi} if mandi else {})
+    res = tool_get_live_price(**args)
+    tools.append("get_live_price")
+    results.append({"tool": "get_live_price", "args": args, "result": res})
+    if "error" in res:
+        return f"Sorry, I could not look up today's price for {p['crop']} right now."
+
+    live = res.get("live", {})
+    where = f" in {mandi}" if mandi else ""
+    lines = [f"**{p['crop']}{where}: today's price**"]
+    if live.get("available"):
+        lines.append(f"Today's real price (Agmarknet, {live['arrival_date']}):")
+        rows = live["prices"]
+        for r in rows[:8]:
+            place = r["market"] if r["main_market"] else f"{r['market']}, {r['mandi']} district"
+            if not mandi:
+                place = f"{r['mandi']}: {place}"
+            rng = ("" if r["min_price_rs_qtl"] == r["max_price_rs_qtl"] else
+                   f" (range {_money(r['min_price_rs_qtl'])} to {_money(r['max_price_rs_qtl'])})")
+            lines.append(f"- {place}: **{_money(r['modal_price_rs_qtl'])}/qtl**{rng}")
+        if len(rows) > 8:
+            lines.append(f"- ...and {len(rows) - 8} more markets.")
+        if mandi and not any(r["main_market"] for r in rows):
+            lines.append(f"({mandi} town market has no entry today; these are other markets in {mandi} district.)")
+        if not mandi and live.get("mandis_without_data"):
+            lines.append("No live price today: " + ", ".join(live["mandis_without_data"]) + ".")
+    else:
+        lines.append(f"Today's real price (Agmarknet): no live price for {p['crop']}{where or ' in our mandis'} today.")
+        if live.get("api_ok") is False:
+            lines.append("(The Agmarknet service could not be reached or is not configured.)")
+
+    pred = res.get("predicted")
+    if pred and pred.get("forecast_price_rs_qtl") is not None:
+        lines.append(f"{pred['label']}: {_money(pred['forecast_price_rs_qtl'])}/qtl "
+                     f"(about {_days(pred.get('days_ahead', 3))} ahead).")
+        if pred.get("data_source") == "synthetic":
+            lines.append("(The predicted price comes from synthetic demo data; only the Agmarknet line is real.)")
+        lines.append(DISCLAIMER)
+    elif not mandi:
+        lines.append("Tell me a mandi (e.g. Ludhiana) to also see the model's predicted price.")
+    return "\n".join(lines)
+
+
 _HANDLERS = {
+    "live_price": _live_price,
     "where_to_sell": _where_to_sell,
     "best_time": _best_time,
     "forecast": _forecast,

@@ -335,6 +335,50 @@ def tool_get_model_info() -> dict:
     }
 
 
+def tool_get_live_price(crop: str, mandi: str = None) -> dict:
+    """
+    Today's REAL Agmarknet mandi price (live_prices.py) for a config.py crop,
+    plus the model's predicted price for the same mandi, kept in separate keys
+    so the reply can label them apart. Never invents a price: if there is no
+    row today, "live.available" is False with an honest message.
+    """
+    crop  = (crop or "").strip().title()
+    mandi = (mandi or "").strip().title() or None
+    try:
+        from live_prices import get_live_mandi_prices
+        live = get_live_mandi_prices(crop, mandi)
+    except Exception as e:
+        logging.error(f"live price lookup failed: {e}")
+        live = {"crop": crop, "mandi": mandi, "available": False, "api_ok": False, "prices": [],
+                "source": "Agmarknet (data.gov.in)",
+                "message": f"Live price service is not reachable right now, so there is no live price for {crop} today."}
+    if live.get("error"):
+        return {"error": live["error"]}
+
+    payload = {"crop": crop, "mandi": mandi,
+               "live_available": bool(live.get("available")),
+               "live_market_count": len(live.get("prices") or []),
+               "live": live}
+    if mandi:
+        pred = tool_get_price_forecast(crop, mandi)
+        if "error" not in pred:
+            # Only the forecast is "predicted". The model's own "current"/buy price is synthetic
+            # history and would be confused with today's real price, so it is left out here.
+            pred = {k: v for k, v in pred.items()
+                    if k not in ("current_price_rs_qtl", "buy_price_rs_qtl", "price_gap_rs_qtl")}
+            try:
+                from chat_scope import get_data_source
+                src = get_data_source()
+            except Exception:
+                src = "unknown"
+            pred["data_source"] = src
+            pred["label"] = "Predicted price (model" + (", demo data)" if src == "synthetic" else ")")
+            payload["predicted"] = pred
+    payload["note"] = ("'live' = today's real Agmarknet price. 'predicted' = ML model estimate"
+                       " (synthetic demo data if data_source is synthetic). Never mix the two.")
+    return payload
+
+
 # ════════════════════════════════════════════════════════════════════════════════
 #  TOOL REGISTRY (Groq / OpenAI JSON Schema Format)
 # ════════════════════════════════════════════════════════════════════════════════
@@ -411,6 +455,26 @@ TOOL_DEFS = [
     {
         "type": "function",
         "function": {
+            "name": "get_live_price",
+            "description": (
+                "Get TODAY's REAL mandi price (min/max/modal Rs per quintal, market name, arrival date) "
+                "from the government Agmarknet API, plus the model's predicted price for the same mandi. "
+                "Use this whenever a farmer asks for today's / current / live price or 'aaj ka bhaav'. "
+                "If live.available is false, say honestly that there is no live price today; never guess one."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop":  {"type": "string", "description": "Crop name: Potato, Onion, Tomato or Wheat"},
+                    "mandi": {"type": "string", "description": "Mandi: Amritsar, Jalandhar, Ludhiana, Phagwara, Delhi, Chandigarh or Jaipur. Omit for all mandis."}
+                },
+                "required": ["crop"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_model_info",
             "description": (
                 "Get information about the ML model quality: best model name, RMSE, R², pick accuracy. "
@@ -430,6 +494,7 @@ TOOL_FN = {
     "calculate_profit":    tool_calculate_profit,
     "get_price_forecast":  tool_get_price_forecast,
     "get_model_info":      tool_get_model_info,
+    "get_live_price":      tool_get_live_price,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -453,6 +518,15 @@ STRICT RULES:
 6. Keep answers short, simple, and farmer-friendly. Avoid jargon.
 7. If the farmer writes in Hindi or Punjabi, reply in the same language. Keep numbers in digits.
 8. When recommending a mandi, always state: sell price, distance, days, net profit/qtl.
+9. LIVE vs PREDICTED: for today's / current / live price ("aaj ka bhaav") call get_live_price.
+   Show the two kinds of numbers in separate, clearly labelled lines:
+   "Today's real price (Agmarknet, <arrival_date>): ..." with the market name(s) exactly as returned, and
+   "Predicted price (model, demo data): ..." from the 'predicted' part (drop "demo data" if data_source is real).
+   If a market is not the mandi town itself (main_market false), say it is in that mandi's district.
+   live_available true means today's real prices ARE there: list them (modal, and min-max range).
+   If live_available is false, say there is no live price today for that crop/mandi. Never fill the gap
+   with a predicted or remembered number presented as today's price.
+   In both cases, if a 'predicted' part is present, also give its forecast_price_rs_qtl on its own labelled line.
 """
 
 
