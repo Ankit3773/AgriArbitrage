@@ -1,0 +1,95 @@
+# CLAUDE.md — AgriArbitrage
+
+## Project summary
+AgriArbitrage is a crop price prediction and mandi arbitrage tool built by teammates (final year project).
+`main.py` loads Agmarknet (data.gov.in) prices or a synthetic fallback, trains Ridge / Random Forest / Gradient
+Boosting models with GridSearchCV + TimeSeriesSplit, and writes forecasts, net-profit recommendations and
+backtests to `results/`. `dashboard.py` serves a local web dashboard plus **AgriBot**, a Groq tool-calling chat
+assistant (`chat_engine.py`). Our work: add a multilingual (English/Hindi/Punjabi), voice-enabled, farmer-friendly chat layer on top of AgriBot.
+**Priority: live class demo ~2026-12-02. Reliability over features**: every phase must leave the demo working.
+
+## How to run
+```bash
+pip install -r requirements.txt
+cp .env.example .env          # fill GROQ_API_KEY (chat) and DATA_GOV_API_KEY (optional, real data)
+python main.py                # pipeline on cached data (~15 min); --refresh fetches fresh API data
+python dashboard.py           # http://localhost:8000
+```
+
+## HARD RULES
+1. **Never modify** these files/dirs: `price_prediction.py`, `mandi_comparison.py`, `mandi_recommendation.py`,
+   `best_time_to_sell.py`, `profit_calculator.py`, `weather.py`, `data_loader.py`, `data_fetcher.py`,
+   `main.py`, `config.py`, `results/`.
+2. **Only** `chat_engine.py`, the chat panel section of `dashboard.py` (plus the `/api/chat` route and any new
+   chat routes in `DashboardHandler`), and **new files** may change.
+3. Keep `run_chat(message, history, client_ip)` working with the same signature and a return dict that still has
+   `reply` (str) and `tools_used` (list[str]). New keys may be added; dashboard.py has a fallback stub with
+   the same signature.
+4. API keys only via `.env` (loaded by python-dotenv). Never hardcode keys; never commit `.env`.
+5. No heavy dependencies. No frontend build step: plain HTML/CSS/JS inside `dashboard.py` (or new static
+   files served by it). CDN `<script>` tags are fine (Chart.js already comes from jsDelivr).
+6. Every number shown to a farmer (price, profit, distance, days, accuracy) must come from a tool result,
+   never from LLM text. Translation/voice layers must not alter numbers.
+7. Commit after every working step.
+
+## Key facts
+### chat_engine.py
+- Tool functions (pure Python, no LLM inside): `tool_get_recommendations(crop, origin_mandi="Amritsar")`,
+  `tool_calculate_profit(crop, buy_price, sell_price, distance_km=None, days_held=None, origin_mandi="Amritsar", sell_mandi=None)`,
+  `tool_get_price_forecast(crop, mandi)`, `tool_get_model_info()`.
+- `TOOL_DEFS` (OpenAI/Groq JSON-schema list) is defined in `chat_engine.py` right after the tool functions
+  (~line 343); `TOOL_FN` maps tool names to functions just below it; `SYSTEM_PROMPT` follows.
+- Provider is hardwired to Groq: `GROQ_MODEL = "openai/gpt-oss-120b"`, client created inside `run_chat`,
+  `MAX_TOOL_ROUNDS=5`, `MAX_MSG_CHARS=500`, `MAX_HISTORY_MSGS=10`, temperature 0.2.
+- Per-IP rate limit in `check_rate_limit` (10 requests / 60 s, in-memory).
+- `calculate_profit` delegates to `profit_calculator.calculate_net_profit` (fallback inline formula if import fails).
+- Tools read CSVs from `results/`: `arbitrage_recommendation_latest.csv`, `table_model_comparison.csv`,
+  `table_arbitrage_backtest.csv`, and also `table_multi_mandi_comparison.csv` and `table_best_time_to_sell.csv`,
+  **which are not in the current `results/` folder** (the tools fall back or skip those parts).
+- `VALID_CROPS` adds Rice and Garlic, and `VALID_MANDIS` adds Mumbai, Ahmedabad, Lucknow, Bangalore, but the
+  pipeline has no data for them, so those return "no data" errors.
+- The system prompt already says "reply in Hindi or Punjabi if the farmer writes in it"; there is no other
+  multilingual handling.
+
+### dashboard.py
+- Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
+- `page_html()` returns the whole page as one raw string. The chat panel is the last block of that string,
+  under the `AGRIBOT CHAT ASSISTANT` comment: its own `<style>` (`#chat-fab`, `#chat-panel`, ...), the panel
+  markup (header, 3 suggestion buttons, `#chat-messages`, `#chat-input` textarea with maxlength 500,
+  `#chat-send`), and a `<script>` with `toggleChat`, `appendMsg` (escapes HTML, renders `**bold**` and newlines,
+  shows "Based on: <tools>"), `sendChat`, and the 60 s auto-refresh that skips reload while chat is open.
+- Frontend calls `POST /api/chat` with `{message, history}` (history = last 10 messages). Handler in
+  `do_POST` trims message to 500 chars, takes client IP from `X-Forwarded-For` or the socket, calls
+  `run_chat`, returns its dict as JSON.
+- Other routes: `GET /`, `/api/csv/<name>`, `/api/files`, `/api/summary`, `/results/<file>`.
+- `chat_engine` is imported in a try/except; on ImportError a stub `run_chat` is used.
+
+### config.py
+- Crops: Potato, Onion, Tomato, Wheat (`CROPS`; Wheat has MSP 2275).
+- Buy mandis (Punjab, `BUY_MANDIS`): Amritsar, Jalandhar, Ludhiana, Phagwara. `DEFAULT_BUY_MANDI = "Amritsar"`.
+- Sell mandis (`SELL_MANDIS`): Delhi, Chandigarh, Jaipur.
+- Costs: freight Rs 0.22/qtl/km, mandi fee 2%, loading Rs 15/qtl, holding fallback Rs 2/qtl/day.
+
+### Data source (synthetic vs real)
+- Each price row has a `data_source` column (`real` or `synthetic`), set in `data_loader.py`.
+- `main.py` decides the overall source (real only if real rows ≥ synthetic) and writes `Data source : <x>`
+  to `results/progress_summary.txt`.
+- `dashboard.py` `/api/summary` regex-parses that line and the page shows a badge plus a demo-data banner.
+- Current state: `progress_summary.txt` says **synthetic**. The chat should be honest that numbers come from
+  synthetic demo data when that is the case.
+
+### Repo notes
+- `.gitignore` excludes `.env`, `.venv/`, `data/`, `results/`. Baseline commit holds source/config only;
+  `results/`, `data/`, the root `graph_*.png` and `progress_summary.txt` are left uncommitted for now
+  (to be committed separately once the user's data refresh finishes).
+- Never run `main.py`/`dashboard.py` or touch `results/`/`data/` unless the user says the refresh is done.
+  Use `python3` / `.venv` in this folder to run anything.
+- Git was initialised by us; the first commit is the untouched teammates' baseline.
+
+## Planned phases
+1. ✅ Setup: git baseline + this file.
+2. Provider layer: abstract the LLM call out of `run_chat` (Groq default, others via `.env`), same tools.
+3. Multilingual: Hindi / Punjabi / English (detect, answer in the farmer's language, numbers untouched).
+4. Voice: speech input and spoken replies in the browser (Web Speech API, no build step).
+5. Cards + farmer mode: render tool results as structured cards (numbers from tool JSON), simple farmer UI.
+6. Tests + docs: unit tests for tools/provider/language handling, README section for the chat layer.
