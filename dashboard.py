@@ -992,6 +992,58 @@ def page_html():
     #ff-go { background: var(--green2); color: white; border: none; }
     #ff-cancel { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
 
+    /* ── Interactive conversation (phase 7) ─────────────────────────────── */
+    #chat-hf {
+      background: rgba(255,255,255,.18); border: none; color: white;
+      border-radius: 8px; padding: 4px 8px; cursor: pointer; font-size: 15px; opacity: .55;
+    }
+    #chat-hf.on { opacity: 1; background: #e53935; }
+    .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 8px; width: 100%; }
+    .msg.has-opts { max-width: 100%; width: 100%; }
+    .opt-btn {
+      min-height: 46px; padding: 6px 8px; border-radius: 12px; cursor: pointer; font-family: inherit;
+      font-size: 14px; font-weight: 700; background: var(--surface); color: var(--green);
+      border: 2px solid var(--green2); line-height: 1.25;
+    }
+    .opt-btn:hover, .opt-btn:focus-visible { background: var(--green2); color: white; }
+    .opt-btn.other { border-style: dashed; color: var(--muted); border-color: var(--border); font-weight: 600; }
+    .ac-qty { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .ac-qty .lbl { flex: 1; font-weight: 600; }
+    .ac-qty button {
+      width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--green2); cursor: pointer;
+      background: var(--surface); color: var(--green); font-size: 20px; font-weight: 800; line-height: 1;
+    }
+    .ac-qty input {
+      width: 72px; height: 40px; box-sizing: border-box; text-align: center; font-size: 16px; font-weight: 700;
+      border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    }
+    .ac-timing { margin-top: 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .ac-timing .tt { display: flex; justify-content: space-between; gap: 6px; align-items: center;
+      padding: 6px 10px; background: var(--bg); font-size: 12px; font-weight: 700; }
+    .ac-timing .tt .ac-badge { font-size: 10px; }
+    .ac-trow { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 10px;
+      border-top: 1px solid var(--border); font-size: 12.5px; }
+    .ac-trow.best { background: #e8f5e9; color: #1b5e20; }
+    .ac-trow .w { font-weight: 700; }
+    .ac-trow .v { font-weight: 800; text-align: right; white-space: nowrap; }
+    .ac-trow .v.neg { color: #c62828; }
+    .ac-trow .s { font-size: 11.5px; opacity: .8; }
+    .ac-trow .s2 { font-size: 11.5px; text-align: right; white-space: nowrap; }
+    .ac-share {
+      margin-top: 8px; width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer; border: none;
+      background: #25d366; color: #073b1c; font-size: 15px; font-weight: 800; font-family: inherit;
+    }
+    .live-strip { margin-top: 8px; }
+    .live-strip .ls-t { font-size: 11.5px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+    .live-strip .ls-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .ls-chip {
+      flex: 0 0 auto; text-align: left; cursor: pointer; font-family: inherit; color: var(--text);
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 5px 9px;
+      min-height: 44px; line-height: 1.25;
+    }
+    .ls-chip b { display: block; font-size: 13px; color: var(--green); }
+    .ls-chip span { font-size: 11px; color: var(--muted); }
+
     /* Phones (380px wide and similar): full-screen panel, big tap targets */
     @media (max-width: 480px) {
       #chat-panel {
@@ -1008,6 +1060,10 @@ def page_html():
       .suggestion-btn { min-height: 38px; font-size: 13px; flex: 0 0 auto; max-width: 85%; }
       .msg { max-width: 92%; }
       .ac-bar-row { grid-template-columns: 74px 1fr 74px; }
+      #chat-hf { min-height: 40px; min-width: 40px; font-size: 16px; }
+      .opt-grid { grid-template-columns: repeat(2, 1fr); }
+      .opt-btn { min-height: 50px; font-size: 15px; }
+      .ac-qty button { width: 44px; height: 44px; }
     }
   </style>
 
@@ -1030,6 +1086,7 @@ def page_html():
           <option value="hi">हिन्दी</option>
           <option value="pa">ਪੰਜਾਬੀ</option>
         </select>
+        <button id="chat-hf" onclick="toggleHandsFree()" title="Hands-free" aria-label="Hands-free" aria-pressed="false" style="display:none">🗣️</button>
         <button id="chat-tts" onclick="toggleTts()" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="true">🔊</button>
         <button id="chat-close" onclick="toggleChat()" title="Close" aria-label="Close">✕</button>
       </div>
@@ -1110,8 +1167,23 @@ def page_html():
     form_crop: 'Crop', form_qty: 'Quantity (quintal)', form_origin: 'Your mandi',
     form_go: 'Show best mandi', form_cancel: 'Cancel',
     form_query: 'Where should I sell {q} quintal {crop} from {origin}?',
-    chip_and_in: 'And in {mandi}?', chip_when: 'When should I sell?', chip_accuracy: 'How accurate is this?'
+    chip_and_in: 'And in {mandi}?', chip_when: 'When should I sell?', chip_accuracy: 'How accurate is this?',
+    opt_other: '✏️ Other', other_placeholder: 'Type quantity in quintal, e.g. 12',
+    hf_on_title: 'Hands-free ON (tap to turn off)', hf_off_title: 'Hands-free OFF (tap to turn on)',
+    hf_on_status: '🗣️ Hands-free on: speak after each reply.', hf_off_status: '🗣️ Hands-free off.',
+    strip_title: "📈 Today's mandi prices (Agmarknet)", strip_loading: "📈 Loading today's prices…"
   }};
+  Object.assign(CHAT_I18N.en.card || {}, Object.assign({
+    qty_label: 'Quantity (quintal)', qty_minus: 'Less', qty_plus: 'More',
+    timing_title: 'Sell today or wait?', timing_today: 'Today', timing_in: 'In {n} days', timing_best: 'BEST',
+    share: 'Share on WhatsApp', share_head: '🌾 AgriBot advice: {crop}',
+    share_qty: 'Quantity: {q} quintal, from {origin}', share_from: 'From: {origin}', share_best: 'Best market: {mandi}',
+    share_net: 'Net profit: {amt} per quintal', share_loss: 'Net loss: {amt} per quintal',
+    share_total: 'Total for {q} quintal: {amt}', share_total_loss: 'Total loss for {q} quintal: {amt}',
+    share_get: 'You get: {amt} per quintal (after transport, fee, loading)', share_get_total: 'In hand for {q} quintal: {amt}',
+    share_src_live: "Data: today's real Agmarknet prices ({date})", share_src_demo: 'Data: prediction from demo (synthetic) data',
+    share_src_real: 'Data: model prediction', share_date: 'Date: {date}'
+  }, CHAT_I18N.en.card || {}));
   const CHAT_LANG_KEY = 'agribot_lang';
   let chatLang = 'en';
   try {
@@ -1168,7 +1240,8 @@ def page_html():
     if (msgs.length === 1 && msgs[0].dataset.welcome === '1') {
       document.getElementById('chat-messages').innerHTML = '';
       chatHistory = [];
-      appendMsg('assistant', L('welcome'), [], true);
+      pendingFlow = null;
+      loadLiveStrip(appendMsg('assistant', L('welcome'), [], true));
     }
   }
 
@@ -1183,6 +1256,7 @@ def page_html():
   let chatHistory = [];
   let chatOpen    = false;
   let chatBusy    = false;
+  let pendingFlow = null;   // open slot question from the last reply (sent back with the next message)
 
   // ── Toggle panel ────────────────────────────────────────────────────────────
   function toggleChat() {
@@ -1193,9 +1267,9 @@ def page_html():
     const badge = document.getElementById('chat-badge');
     if (badge) badge.style.display = 'none';
     document.getElementById('chat-fab').textContent = chatOpen ? '✕' : '🌾';
-    if (!chatOpen) { stopSpeaking(); stopMic(true); }
+    if (!chatOpen) { stopSpeaking(); stopMic(true); if (handsFree) setHandsFree(false); }
     if (chatOpen && chatHistory.length === 0) {
-      appendMsg('assistant', L('welcome'), [], true);
+      loadLiveStrip(appendMsg('assistant', L('welcome'), [], true));
     }
     if (chatOpen) setTimeout(() => document.getElementById('chat-input').focus(), 100);
   }
@@ -1219,7 +1293,7 @@ def page_html():
   }
 
   // ── Append a message bubble ──────────────────────────────────────────────────
-  function appendMsg(role, text, toolsUsed, isWelcome, card) {
+  function appendMsg(role, text, toolsUsed, isWelcome, card, extra) {
     const box = document.getElementById('chat-messages');
     const wrap = document.createElement('div');
     wrap.className = 'msg ' + role;
@@ -1253,8 +1327,16 @@ def page_html():
       try {
         wrap.appendChild(renderCard(card));
         wrap.classList.add('has-card');
-        wrap.appendChild(renderChips(card));
       } catch (e) { /* a broken card must never hide the text reply */ }
+    }
+    if (role === 'assistant' && extra && extra.options) {
+      try { wrap.appendChild(renderOptions(extra.options)); wrap.classList.add('has-opts'); } catch (e) {}
+    }
+    if (role === 'assistant' && !(extra && extra.options)) {
+      try {
+        if (extra && extra.followups && extra.followups.length) wrap.appendChild(renderFollowups(extra.followups));
+        else if (card) wrap.appendChild(renderChips(card));
+      } catch (e) { /* chips are optional */ }
     }
 
     if (toolsUsed && toolsUsed.length) {
@@ -1295,7 +1377,8 @@ def page_html():
     const input = document.getElementById('chat-input');
     const msg   = (opts.text || input.value).trim().slice(0, 500);
     if (!msg) return;
-    document.querySelectorAll('#chat-messages .qr-chips').forEach(el => el.remove());
+    document.querySelectorAll('#chat-messages .qr-chips, #chat-messages .opt-grid').forEach(el => el.remove());
+    input.placeholder = L('placeholder');
 
     // Open panel if closed (e.g. triggered by suggestion)
     if (!chatOpen) toggleChat();
@@ -1309,6 +1392,7 @@ def page_html():
     document.getElementById('chat-send').disabled = true;
     document.getElementById('chat-mic').disabled = true;
     showTyping();
+    let spoke = false;
 
     try {
       const res = await fetch('/api/chat', {
@@ -1318,19 +1402,22 @@ def page_html():
           message: msg,
           lang: chatLang,
           history: chatHistory.slice(-11, -1)   // last 10 (excluding the one just added)
-        }, opts.form ? {form: opts.form} : {}))
+        }, opts.form ? {form: opts.form} : (pendingFlow ? {pending: pendingFlow} : {})))
       });
       const data = await res.json();
       hideTyping();
-      readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card));
+      pendingFlow = data.pending || null;
+      spoke = readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card,
+                                  {options: data.options, followups: data.followups}));
     } catch (err) {
       hideTyping();
-      readAloud(appendMsg('assistant', L('network_error'), []));
+      spoke = readAloud(appendMsg('assistant', L('network_error'), []));
     } finally {
       chatBusy = false;
       document.getElementById('chat-send').disabled = false;
       document.getElementById('chat-mic').disabled = false;
       input.focus();
+      hfAfterReply(spoke);
     }
   }
 
@@ -1362,17 +1449,74 @@ def page_html():
   function qtyText(q) { return String(Number(q)); }
   function unsign(s) { return String(s || '').replace(/^-/, ''); }   // "-₹127" -> "₹127" (label says loss)
 
+  // ── Indian number format, same rule as chat_scope.fmt_inr (0 decimals for whole rupees, else 2) ──
+  function round2(v) { return Math.round(Number(v) * 100) / 100; }
+  function fmtINR(v) {
+    v = round2(v);
+    const sign = v < 0 ? '-' : '';
+    const parts = Math.abs(v).toFixed(Number.isInteger(v) ? 0 : 2).split('.');
+    let w = parts[0];
+    if (w.length > 3) {
+      let head = w.slice(0, -3); const tail = w.slice(-3), g = [];
+      while (head.length > 2) { g.unshift(head.slice(-2)); head = head.slice(0, -2); }
+      if (head) g.unshift(head);
+      w = g.join(',') + ',' + tail;
+    }
+    return sign + '₹' + w + (parts[1] ? '.' + parts[1] : '');
+  }
+  // Total for q quintal from the card's per-quintal number (no server call, no LLM).
+  // For the quantity the server used, its own string is shown unchanged.
+  function totalFor(row, q, card) {
+    if (!(q > 0)) return null;
+    if (row.total_profit_inr && Number(q) === Number(card._q0)) return {v: Number(row.total_profit), s: row.total_profit_inr};
+    const v = round2(Number(row.net_profit_per_qtl) * q);
+    return {v: v, s: fmtINR(v)};
+  }
+
   function renderCard(card) {
     const box = el('div', 'agri-card');
+    if (card._q0 === undefined) card._q0 = card.quantity_qtl || null;
+    const updaters = [];                      // re-run when the farmer changes the quantity
+    const setQty = (q) => {
+      q = Number(q);
+      card.quantity_qtl = (q > 0 && q <= 100000) ? q : null;
+      updaters.forEach(fn => { try { fn(card.quantity_qtl); } catch (e) {} });
+    };
     const head = el('div', 'ac-head');
-    let title = (CROP_ICON[card.crop] || '🌱') + ' ' + card.crop_label;
-    if (card.quantity_qtl) title += ' · ' + fill(CL('for_qty'), {q: qtyText(card.quantity_qtl)});
-    title += ' · ' + fill(CL('from'), {origin: card.origin_label});
-    head.appendChild(el('div', 'ac-title', title));
+    const titleEl = el('div', 'ac-title');
+    updaters.push(q => {
+      let title = (CROP_ICON[card.crop] || '🌱') + ' ' + card.crop_label;
+      if (q) title += ' · ' + fill(CL('for_qty'), {q: qtyText(q)});
+      titleEl.textContent = title + ' · ' + fill(CL('from'), {origin: card.origin_label});
+    });
+    head.appendChild(titleEl);
     if (card.live) head.appendChild(el('span', 'ac-badge real', fill(CL('badge_live'), {date: card.live_date})));
     else if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
     else if (card.data_source === 'real') head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
     box.appendChild(head);
+
+    // Quantity stepper: −/+ or a typed value; totals below are recomputed in the browser.
+    const qrow = el('div', 'ac-qty');
+    qrow.appendChild(el('span', 'lbl', '⚖️ ' + CL('qty_label')));
+    const minus = el('button', null, '−'), plus = el('button', null, '+');
+    minus.type = plus.type = 'button';
+    minus.title = CL('qty_minus'); minus.setAttribute('aria-label', CL('qty_minus'));
+    plus.title = CL('qty_plus'); plus.setAttribute('aria-label', CL('qty_plus'));
+    const qin = document.createElement('input');
+    qin.type = 'number'; qin.inputMode = 'decimal'; qin.min = '1'; qin.max = '100000'; qin.step = 'any';
+    qin.setAttribute('aria-label', CL('qty_label'));
+    const step = (d) => {
+      const cur = Number(card.quantity_qtl) || 0;
+      const next = cur ? Math.max(1, Math.round(cur) + d) : 10;   // empty: start at 10
+      setQty(next);
+    };
+    minus.onclick = () => step(-1);
+    plus.onclick = () => step(+1);
+    qin.oninput = () => { const v = parseFloat(qin.value); if (v > 0) setQty(v); };
+    qin.onchange = () => { const v = parseFloat(qin.value); setQty(v > 0 ? v : 0); };
+    updaters.push(q => { if (document.activeElement !== qin) qin.value = q ? String(Number(q)) : ''; });
+    qrow.appendChild(minus); qrow.appendChild(qin); qrow.appendChild(plus);
+    box.appendChild(qrow);
 
     // Best mandi (highlighted)
     const b = card.best;
@@ -1385,13 +1529,15 @@ def page_html():
     n1.appendChild(el('div', 'ac-v', unsign(b.net_profit_per_qtl_inr)));
     n1.appendChild(el('div', 'ac-l', card.live ? CL('net_today') : CL(loss ? 'net_loss_per_qtl' : 'net_per_qtl')));
     nums.appendChild(n1);
-    if (card.quantity_qtl && b.total_profit_inr) {
-      const n2 = el('div');
-      n2.appendChild(el('div', 'ac-v', unsign(b.total_profit_inr)));
-      n2.appendChild(el('div', 'ac-l', fill(CL(card.live ? 'total_today' : (Number(b.total_profit) < 0 ? 'total_loss' : 'total')),
-                                            {q: qtyText(card.quantity_qtl)})));
-      nums.appendChild(n2);
-    }
+    const n2 = el('div'), n2v = el('div', 'ac-v'), n2l = el('div', 'ac-l');
+    n2.appendChild(n2v); n2.appendChild(n2l); nums.appendChild(n2);
+    updaters.push(q => {
+      const tot = totalFor(b, q, card);
+      n2.style.display = tot ? '' : 'none';
+      if (!tot) return;
+      n2v.textContent = unsign(tot.s);
+      n2l.textContent = fill(CL(card.live ? 'total_today' : (tot.v < 0 ? 'total_loss' : 'total')), {q: qtyText(q)});
+    });
     best.appendChild(nums);
     if (card.live) {
       best.appendChild(el('div', 'ac-facts',
@@ -1431,15 +1577,46 @@ def page_html():
       const f = card.focus;
       const r = el('div', 'ac-row focus');
       r.appendChild(el('b', null, fill(CL('your_pick'), {mandi: f.label}) + ': '));
-      let t = f.net_profit_per_qtl_inr + CL('per_q');
-      if (card.quantity_qtl && f.total_profit_inr) t += ' · ' + fill(CL('total'), {q: qtyText(card.quantity_qtl)}) + ' ' + f.total_profit_inr;
-      t += ' · ' + f.distance_km + ' ' + CL('km');
-      r.appendChild(document.createTextNode(t));
+      const ft = document.createTextNode('');
+      r.appendChild(ft);
+      updaters.push(q => {
+        let t = f.net_profit_per_qtl_inr + CL('per_q');
+        const tot = totalFor(f, q, card);
+        if (tot) t += ' · ' + fill(CL('total'), {q: qtyText(q)}) + ' ' + tot.s;
+        ft.textContent = t + ' · ' + f.distance_km + ' ' + CL('km');
+      });
       box.appendChild(r);
     }
 
-    // Best day to sell (hidden when table_best_time_to_sell.csv is missing)
-    if (card.best_time) {
+    // Sell today or wait? (from best_time_to_sell results; hidden when that data is missing)
+    if (card.timing && card.timing.rows && card.timing.rows.length) {
+      const tm = card.timing;
+      const sec = el('div', 'ac-timing');
+      const tt = el('div', 'tt');
+      tt.appendChild(el('span', null, '⏳ ' + CL('timing_title')));
+      tt.appendChild(el('span', 'ac-badge ' + (tm.synthetic ? 'demo' : 'real'), CL(tm.synthetic ? 'prediction' : 'prediction_real')));
+      sec.appendChild(tt);
+      tm.rows.forEach(r => {
+        const neg = Number(r.net_profit_per_qtl) < 0;
+        const row = el('div', 'ac-trow' + (r.is_best ? ' best' : ''));
+        const when = r.days_ahead === 0 ? CL('timing_today') : fill(CL('timing_in'), {n: r.days_ahead});
+        const w = el('div', 'w', when + (r.is_best ? ' ★ ' + CL('timing_best') : ''));
+        row.appendChild(w);
+        row.appendChild(el('div', 'v' + (neg ? ' neg' : ''), r.net_profit_per_qtl_inr + CL('per_q')));
+        row.appendChild(el('div', 's', r.label + (r.date ? ' · ' + r.date : '')));
+        const tv = el('div', 's2');
+        row.appendChild(tv);
+        updaters.push(q => {
+          const tot = totalFor(r, q, card);
+          tv.textContent = tot ? fill(CL(tot.v < 0 ? 'total_loss' : 'total'), {q: qtyText(q)}) + ' ' + unsign(tot.s) : '';
+        });
+        sec.appendChild(row);
+      });
+      box.appendChild(sec);
+    }
+
+    // Best day to sell (hidden when table_best_time_to_sell.csv is missing; the section above replaces it)
+    if (card.best_time && !card.timing) {
       const bt = card.best_time;
       const r = el('div', 'ac-row');
       r.appendChild(el('b', null, '📅 ' + CL('best_day') + ': '));
@@ -1483,18 +1660,129 @@ def page_html():
       box.appendChild(cmp);
     }
 
-    // 🔊 Suno: one-line localized summary (built on the server from the same numbers)
+    // 🔊 Suno: one-line localized summary (built on the server from the same numbers;
+    // after a quantity change the total sentence is rebuilt from the server's template)
     if (card.summary) {
       const sb = el('button', 'ac-suno', CL('suno'));
       sb.type = 'button';
       sb.title = CL('suno_title');
       sb.onclick = () => {
         if (speakingBtn === sb) { stopSpeaking(); return; }
-        speakText(card.summary, card.lang || chatLang, sb);
+        speakText(cardSummary(card), card.lang || chatLang, sb);
       };
       box.appendChild(sb);
     }
+
+    // WhatsApp share: localized summary with crop, quantity, best market, net amount, data source, date
+    const sh = el('button', 'ac-share', '🟢 ' + CL('share'));
+    sh.type = 'button';
+    sh.onclick = () => {
+      const url = 'https://wa.me/?text=' + encodeURIComponent(shareText(card));
+      const w = window.open(url, '_blank', 'noopener');
+      if (!w) location.href = url;
+    };
+    box.appendChild(sh);
+
+    setQty(card.quantity_qtl);
     return box;
+  }
+
+  function cardSummary(card) {
+    const q = card.quantity_qtl;
+    if (!card.summary_head || Number(q || 0) === Number(card._q0 || 0)) return card.summary;
+    const row = card[card.summary_net_key || 'best'] || card.best;
+    let s = card.summary_head;
+    const tot = totalFor(row, q, card);
+    if (tot && card.summary_total_tpl) {
+      s += ' ' + fill(card.summary_total_tpl[tot.v < 0 ? 'loss' : 'profit'], {q: qtyText(q), amt: unsign(tot.s)});
+    }
+    if (card.summary_tail) s += ' ' + card.summary_tail;
+    return s;
+  }
+
+  function shareText(card) {
+    const b = card.best, q = card.quantity_qtl;
+    const neg = Number(b.net_profit_per_qtl) < 0;
+    const lines = [fill(CL('share_head'), {crop: (CROP_ICON[card.crop] || '') + ' ' + card.crop_label})];
+    lines.push(q ? fill(CL('share_qty'), {q: qtyText(q), origin: card.origin_label})
+                 : fill(CL('share_from'), {origin: card.origin_label}));
+    lines.push(fill(CL('share_best'), {mandi: b.label}));
+    if (card.live) lines.push(fill(CL('share_get'), {amt: b.net_profit_per_qtl_inr}));
+    else lines.push(fill(CL(neg ? 'share_loss' : 'share_net'), {amt: unsign(b.net_profit_per_qtl_inr)}));
+    const tot = totalFor(b, q, card);
+    if (tot) {
+      lines.push(card.live ? fill(CL('share_get_total'), {q: qtyText(q), amt: tot.s})
+                           : fill(CL(tot.v < 0 ? 'share_total_loss' : 'share_total'), {q: qtyText(q), amt: unsign(tot.s)}));
+    }
+    if (card.live) lines.push(fill(CL('share_src_live'), {date: card.live_date}));
+    else lines.push(CL(card.data_source === 'synthetic' ? 'share_src_demo' : 'share_src_real'));
+    lines.push(fill(CL('share_date'), {date: card.as_of || new Date().toISOString().slice(0, 10)}));
+    return lines.join('\n');
+  }
+
+  // ── Slot-filling tap buttons (crop / quantity / origin mandi) ──────────────
+  function renderOptions(opts) {
+    const grid = el('div', 'opt-grid');
+    (opts.items || []).forEach(it => {
+      const b = el('button', 'opt-btn', it.label);
+      b.type = 'button';
+      b.onclick = () => sendChat({text: it.label});
+      grid.appendChild(b);
+    });
+    if (opts.other) {
+      const o = el('button', 'opt-btn other', opts.other.label);
+      o.type = 'button';
+      o.onclick = () => {
+        const input = document.getElementById('chat-input');
+        input.placeholder = opts.other.placeholder || L('placeholder');
+        input.value = '';
+        input.focus();
+      };
+      grid.appendChild(o);
+    }
+    return grid;
+  }
+
+  // ── Contextual follow-up chips from the server (2-3 per answer) ────────────
+  function renderFollowups(list) {
+    const wrap = el('div', 'qr-chips');
+    list.slice(0, 3).forEach(f => {
+      const c = el('button', 'qr-chip', f.label);
+      c.type = 'button';
+      c.onclick = () => sendChat({text: f.text || f.label});
+      wrap.appendChild(c);
+    });
+    return wrap;
+  }
+
+  // ── Greeting: today's real prices strip (cached; hidden if Agmarknet gives nothing) ──
+  const stripCache = {};
+  function loadLiveStrip(wrap) {
+    if (!wrap) return;
+    const holder = el('div', 'live-strip');
+    holder.appendChild(el('div', 'ls-t', L('strip_loading')));
+    wrap.insertBefore(holder, wrap.querySelector('.replay-btn'));
+    const lang = chatLang;
+    const render = (d) => {
+      holder.innerHTML = '';
+      if (!d || !d.any) { holder.remove(); return; }
+      holder.appendChild(el('div', 'ls-t', L('strip_title')));
+      const row = el('div', 'ls-row');
+      d.items.filter(i => i.available).forEach(i => {
+        const c = el('button', 'ls-chip');
+        c.type = 'button';
+        c.appendChild(el('b', null, i.icon + ' ' + i.label + ' ' + i.price_inr + '/' + d.unit));
+        c.appendChild(el('span', null, i.mandi_label + ' · ' + i.date));
+        c.title = i.market;
+        c.onclick = () => sendChat({text: i.ask});
+        row.appendChild(c);
+      });
+      holder.appendChild(row);
+    };
+    if (stripCache[lang]) { render(stripCache[lang]); return; }
+    fetch('/api/live_strip?lang=' + encodeURIComponent(lang))
+      .then(r => r.json()).then(d => { stripCache[lang] = d; render(d); })
+      .catch(() => holder.remove());
   }
 
   // Quick-reply chips under the latest card (config.py mandis only).
@@ -1637,6 +1925,7 @@ def page_html():
       updateCharCount();
       if (fin.trim() && !micSent) {    // final result: auto-send once
         micSent = true;
+        hfMisses = 0;
         endMic(r);
         sendChat();
       }
@@ -1650,6 +1939,11 @@ def page_html():
       if (ev.error === 'aborted') { endMic(r); return; }
       showVoiceStatus(L(map[ev.error] || 'err_voice_generic'), 'error', 8000);
       endMic(r, true);
+      if (handsFree) {
+        // Hands-free: try once more after silence, then switch off (also on mic errors).
+        if (ev.error === 'no-speech' && ++hfMisses < 2) hfListenSoon(800);
+        else setHandsFree(false);
+      }
     };
     r.onend = () => endMic(r);
 
@@ -1777,6 +2071,7 @@ def page_html():
   }
 
   function stopSpeaking() {
+    hfListenAfterSpeak = false;
     speakGen++;
     speakQueue = [];
     currentUtt = null;
@@ -1785,13 +2080,13 @@ def page_html():
   }
 
   function speakText(text, lang, btn) {
-    if (!TTS_OK) return;
+    if (!TTS_OK) return false;
     stopSpeaking();
     const info = voiceFor(lang || chatLang);
     let t = cleanForSpeech(text);
     if (info.translit) t = gurmukhiToDevanagari(t);
     const chunks = splitChunks(t);
-    if (!chunks.length) return;
+    if (!chunks.length) return false;
     if (info.fallback && !paNoteShown) {
       paNoteShown = true;
       showVoiceStatus(L('pa_voice_note'), '', 9000);
@@ -1801,12 +2096,13 @@ def page_html():
     speakQueue = chunks;
     // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
     setTimeout(() => speakNext(gen, info), 80);
+    return true;
   }
 
   function speakNext(gen, info) {
     if (gen !== speakGen) return;                 // cancelled meanwhile
     const chunk = speakQueue.shift();
-    if (chunk === undefined) { currentUtt = null; resetSpeakingBtn(); return; }
+    if (chunk === undefined) { currentUtt = null; resetSpeakingBtn(); onSpeechDone(); return; }
     const u = new SpeechSynthesisUtterance(chunk);
     u.lang = info.lang;
     if (info.voice) u.voice = info.voice;
@@ -1822,8 +2118,42 @@ def page_html():
 
   // Auto read-aloud of a new bot message (only when the 🔊 toggle is on).
   function readAloud(wrap) {
-    if (!ttsOn || !TTS_OK || !wrap || !chatOpen) return;
-    speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
+    if (!ttsOn || !TTS_OK || !wrap || !chatOpen) return false;
+    return speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
+  }
+
+  // ── Hands-free: listen again after the bot has finished speaking ──────────
+  let handsFree = false, hfListenAfterSpeak = false, hfMisses = 0;
+  function updateHfUi() {
+    const b = document.getElementById('chat-hf');
+    b.classList.toggle('on', handsFree);
+    b.setAttribute('aria-pressed', handsFree ? 'true' : 'false');
+    b.title = L(handsFree ? 'hf_on_title' : 'hf_off_title');
+    b.setAttribute('aria-label', b.title);
+  }
+  function setHandsFree(on) {
+    handsFree = !!(on && SR);
+    hfMisses = 0;
+    hfListenAfterSpeak = false;
+    updateHfUi();
+    showVoiceStatus(L(handsFree ? 'hf_on_status' : 'hf_off_status'), '', 4000);
+  }
+  function toggleHandsFree() {
+    setHandsFree(!handsFree);
+    if (handsFree && chatOpen && !chatBusy) { stopSpeaking(); setTimeout(startMic, 250); }
+    if (!handsFree && micOn) stopMic(true);
+  }
+  function hfListenSoon(ms) {
+    setTimeout(() => { if (handsFree && chatOpen && !chatBusy && !micOn) startMic(); }, ms || 400);
+  }
+  // Called after every bot reply: spoke = read-aloud started for it.
+  function hfAfterReply(spoke) {
+    if (!handsFree) return;
+    if (spoke) hfListenAfterSpeak = true;   // wait for speech to finish (onSpeechDone)
+    else hfListenSoon(600);
+  }
+  function onSpeechDone() {
+    if (hfListenAfterSpeak) { hfListenAfterSpeak = false; hfListenSoon(400); }
   }
 
   function updateTtsUi() {
@@ -1849,13 +2179,14 @@ def page_html():
     setMicUi(false);
     restoreVoiceStatus();
     updateTtsUi();
+    updateHfUi();
     document.querySelectorAll('#chat-messages .replay-btn').forEach(b => {
       b.title = L('replay_title'); b.setAttribute('aria-label', b.title);
     });
   }
 
   function initVoice() {
-    if (SR) document.getElementById('chat-mic').style.display = '';
+    if (SR) { document.getElementById('chat-mic').style.display = ''; document.getElementById('chat-hf').style.display = ''; }
     if (!TTS_OK) document.getElementById('chat-panel').classList.add('no-tts');
     if (TTS_OK) {
       loadVoices();
@@ -1963,6 +2294,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+
+        if path == "/api/live_strip":
+            # Greeting strip: one real Agmarknet price per crop (live_strip.py, cached, time-boxed)
+            lang = (parse_qs(parsed.query).get("lang") or ["en"])[0]
+            try:
+                from live_strip import get_strip
+                self.send_json(get_strip(lang))
+            except Exception as e:
+                logging.error(f"/api/live_strip error: {e}")
+                self.send_json({"any": False, "items": []})
             return
 
         if path == "/api/health":
@@ -2103,6 +2445,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Farmer-mode form (optional): {"crop", "quantity_qtl", "origin_mandi"}
             form = body.get("form")
             extra = {"form": form} if isinstance(form, dict) else {}
+            # Open slot question from the previous reply (optional), validated in chat_flow.py
+            pending = body.get("pending")
+            if isinstance(pending, dict) and not extra:
+                extra["pending"] = pending
 
             # Get caller IP for rate limiting
             client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])

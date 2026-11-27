@@ -74,6 +74,11 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   chat_engine, first in `TOOL_DEFS`). Net = live modal − transport − 2% fee − loading (profit_calculator,
   days_held=0, no shrinkage). Offline where-to-sell and farmer mode use it first; card type `live_sell`.
   `python3 live_sell.py` prints live vs predicted for all crops. Agmarknet times out often per state.
+- Interactive (phase 7): `chat_flow.py` slot-filling (asks crop → quantity → origin mandi one at a time,
+  `options` + `pending` in the response; the browser sends `pending` back) and `followups` chips for every
+  answer. Offline `cost` intent. `sell_timing.tool_get_sell_timing` = card `timing` (today/+3/+7; +7 only if
+  it is the pipeline's best day, 7-day forecast is not saved). `live_strip.py` + `GET /api/live_strip`.
+  Card stepper / WhatsApp share / hands-free are browser-only. `run_chat(..., pending=None)`.
 
 ### dashboard.py
 - Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
@@ -122,3 +127,5 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
    missing-CSV rows hidden, mobile-friendly farmer mode with config.py-only dropdowns.
 6. ✅ **Tests + docs:** offline-mode tests in 3 languages, provider fallback tests, README section,
    `CHANGES_CHAT_LAYER.md`.
+7. ✅ **Interactive conversation:** slot-filling with tap buttons, contextual follow-up chips, card quantity
+   stepper, sell today vs wait, WhatsApp share, live prices greeting strip, hands-free mic.

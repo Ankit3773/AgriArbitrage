@@ -41,6 +41,18 @@ def test_parse_and_card(msg, lang, crop, intent, origin, sell, qty):
     assert p["quantity_qtl"] == qty
 
     r = ask(msg, lang)
+    if intent in ("where_to_sell", "profit") and not (qty and origin):
+        # Phase 7 slot-filling: the bot asks for the missing item first (tap options) ...
+        missing = "quantity" if not qty else "origin"
+        assert r["provider"] == "flow" and r["options"]["slot"] == missing and r["card"] is None
+        # ... and the tapped answer(s) give the full answer with a card.
+        history = [{"role": "user", "content": msg}, {"role": "assistant", "content": r["reply"]}]
+        while r.get("pending"):
+            tap = r["options"]["items"][1]["label"]
+            r = ask(tap, lang, history, pending=r["pending"])
+            history += [{"role": "user", "content": tap}, {"role": "assistant", "content": r["reply"]}]
+        qty = qty or 10
+        origin = origin or "Jalandhar"
     assert r["provider"] == "offline"
     assert r["lang"] == lang
     assert r["reply"].strip()

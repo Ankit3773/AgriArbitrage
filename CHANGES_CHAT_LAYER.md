@@ -28,6 +28,10 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 | `VOICE_TEST_CHECKLIST.md` | Manual steps for mic input and read-aloud in Chrome (cannot be automated). |
 | `CLAUDE.md` | Project rules and the phase plan for the chat layer. |
 | `CHANGES_CHAT_LAYER.md` | This file. |
+| `chat_flow.py` | Phase 7 slot-filling and follow-up chips, in front of every provider. A where-to-sell / profit / cost question needs crop, quantity and origin mandi; other crop questions need the crop. One missing item is asked at a time with tap `options` (crops with 🥔🧅🍅🌾, 5/10/25/50 quintal + "other", `config.py` origin mandis only). The open question travels as `pending` (server → browser → server, validated, forged values dropped); a tap or a typed answer ("12", "Ludhiana", "ਕਣਕ") continues it, an unclear answer re-asks, a new question replaces it. When the slots came from taps, the original question plus the collected slots goes to the provider. `followups()` gives 2-3 localized chips per answer by intent (after where-to-sell: wait 3 days?, cost to <mandi>?, today's price?), each worded so the offline parser maps it to the right intent. |
+| `sell_timing.py` | "Sell today or wait?" (`tool_get_sell_timing`, not offered to the LLM): net profit per quintal today, in 3 days and in 7 days from the `best_time_to_sell` result. The pipeline's own best day is used as-is; the other horizons are computed with the same rule (`profit_calculator`, transit + d-1 wait days, best over sell mandis) from saved prices (today = current price, +3 = 3-day forecast). The pipeline does not save the 7-day forecast, so the +7 row only appears when 7 days is the best day. Missing CSV row → section hidden. |
+| `live_strip.py` | Greeting strip: one real Agmarknet price per crop (`live_prices`), the 4 crops looked up in parallel inside a 20 s budget, cached 10 min (empty strip retried after 1 min). A crop that times out or has no price today is left out; no prices at all → no strip. |
+| `tests/test_flow.py` | 38 tests: slot-filling with missing quantity / missing crop (then quantity, then mandi) / all present, in en/hi/pa; typed "other" quantity; unclear answer; new question replaces the open one; profit prices kept through the flow; forged `pending`; LLM mode asks before calling a provider; follow-up chips per intent and in 3 languages, each chip parsing to its intent and answering without a new question; cost breakdown; sell-timing numbers vs `profit_calculator`, hidden without the CSV; card fields for stepper/share; live strip with all / some / no prices. |
 
 ## Changed files
 
@@ -43,6 +47,8 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 | `.env.example` | Added `GEMINI_API_KEY`, `GEMINI_MODEL`, `DEMO_MODE`. | Provider chain configuration. Keys stay in `.env`, which is git-ignored. |
 | `README.md` | New section "Chat Layer: Multilingual Voice Assistant (contributed by Ankit)". | Architecture, fallback chain, languages, voice flow, how to run, limitations. |
 
+| `chat_engine.py`, `offline_bot.py`, `chat_cards.py`, `lang_data.py`, `dashboard.py` (phase 7) | `run_chat(..., pending=None)` runs `chat_flow.resolve` after the scope check and returns `options`, `pending`, `followups` (also for scope and farmer-mode replies). Offline bot: new `cost` intent ("Cost to Delhi?", kharcha, खर्च, ਖਰਚ) with an itemised breakdown from `calculate_profit` on the recommended route; best-time replies add the today / +3 / +7 lines. Cards: `timing` section, `as_of` date, summary parts so the browser can re-speak totals for a new quantity. `lang_data.py`: slot questions, chips, timing, share, strip and hands-free strings in en/hi/pa. Chat panel: option buttons (2 per row at ≤480 px), server follow-up chips under each reply, quantity stepper −/+/typed that recomputes every total in the browser from the card's per-quintal numbers (Indian format, the server's own string for the original quantity), "Sell today or wait?" section labelled "Prediction (demo data)" when synthetic, WhatsApp share button (`https://wa.me/?text=` + localized summary: crop, qty, best market, net amount, data source, date), today's prices strip in the greeting (tap a crop = ask its price), 🗣️ hands-free toggle that restarts the mic after the bot finishes speaking (off after 2 silent tries, on mic errors or when the panel closes). Routes: `GET /api/live_strip?lang=`, `/api/chat` reads optional `pending`. | Interactive, farmer-friendly conversation; every number still comes from a tool result. |
+
 ## Commits
 
 1. `ea327b3` provider layer Gemini → Groq → offline, scope guard, `/api/health`
@@ -54,4 +60,5 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 7. `3410b0b` keep the chat panel inside short desktop windows
 8. `6dc53e1` docs: README chat-layer section and this file
 9. `6004a28` live sell-today recommendation from Agmarknet prices
-10. live sell: LLM reply checks, docs
+10. `d1acea9` live sell: LLM reply checks, docs
+11. phase 7: interactive conversation (slot-filling, follow-up chips, stepper, sell today vs wait, WhatsApp share, live strip, hands-free)

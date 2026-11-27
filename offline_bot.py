@@ -29,6 +29,7 @@ _INTENTS = [
     ("model_info", ["accurate", "accuracy", "reliable", "trust", "model", "rmse", "r2",
                     "how good", "sahi", "सटीक", "भरोसा", "ਸਹੀ", "ਭਰੋਸਾ"]),
     ("best_time",  ["when", "best time", "kab", "wait", "hold", "store", "कब", "रुक", "ਕਦੋਂ", "ਰੁਕ"]),
+    ("cost",       ["cost", "kharcha", "kharch", "expense", "खर्च", "ਖਰਚ", "ਖ਼ਰਚ"]),
     ("profit",     ["profit", "munafa", "munafa", "fayda", "faida", "labh", "kamai", "earn",
                     "मुनाफा", "मुनाफ़ा", "फायदा", "फ़ायदा", "लाभ", "कमाई", "ਮੁਨਾਫ਼ਾ", "ਮੁਨਾਫਾ", "ਫ਼ਾਇਦਾ", "ਫਾਇਦਾ", "ਕਮਾਈ"]),
     ("forecast",   ["price", "rate", "bhav", "bhaav", "daam", "dam", "forecast", "predict",
@@ -328,6 +329,64 @@ def _best_time(p, tools, results):
         if p["quantity_qtl"]:
             total = round(float(bt["expected_profit"]) * p["quantity_qtl"], 2)
             lines.append(t(L, "bt_total", qty=_qty_txt(p["quantity_qtl"], L), amt=_money(total)))
+    lines += _timing(p, origin, tools, results)
+    return _footer(lines, L)
+
+
+def _timing(p, origin, tools, results) -> list:
+    """'Sell today or wait?' lines (sell_timing.py); empty when the timing data is missing."""
+    try:
+        from sell_timing import timing_lines, tool_get_sell_timing
+        res = tool_get_sell_timing(p["crop"], origin)
+        if "error" in res:
+            return []
+        tools.append("get_sell_timing")
+        results.append({"tool": "get_sell_timing", "args": {"crop": p["crop"], "origin_mandi": origin},
+                        "result": res})
+        return timing_lines(res, p["lang"], _money)
+    except Exception as e:
+        import logging
+        logging.warning(f"timing section skipped: {e}")
+        return []
+
+
+def _cost(p, tools, results):
+    """'Cost to Delhi?': itemised costs for the route, from the recommendation row + profit calculator."""
+    L = p["lang"]
+    if not p["sell_mandi"]:
+        return _where_to_sell(p, tools, results)
+    origin, rec = _recommendations(p, tools, results)
+    opt = next((o for o in rec.get("options", []) if o["sell_at"] == p["sell_mandi"]), None)
+    if not opt or rec.get("origin_mandi") != origin:
+        return t(L, "pm_none", crop=_n(p["crop"], L), origin=_n(origin, L), mandi=_n(p["sell_mandi"], L))
+    from chat_engine import tool_calculate_profit
+    args = {"crop": p["crop"], "buy_price": opt["buy_price_rs_qtl"], "sell_price": opt["forecast_price_rs_qtl"],
+            "distance_km": opt["distance_km"], "days_held": opt["days_held"],
+            "origin_mandi": origin, "sell_mandi": opt["sell_at"]}
+    res = tool_calculate_profit(**args)
+    tools.append("calculate_profit")
+    results.append({"tool": "calculate_profit", "args": args, "result": res})
+    if "error" in res:
+        return t(L, "profit_err")
+    lines = []
+    if p["origin_assumed"]:
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
+    pword = _profit_word(res["net_profit_per_qtl"], L)
+    lines += [
+        t(L, "cost_head", crop=_n(p["crop"], L), mandi=_n(res["sell_mandi"], L), origin=_n(origin, L),
+          buy=_money(res["buy_price"]), sell=_money(res["sell_price"])),
+        t(L, "pc_transport", km=f"{res['distance_km']:g}", amt=_money(res["transport_cost"])),
+        t(L, "pc_fee", amt=_money(res["mandi_fee"])),
+        t(L, "pc_loading", amt=_money(res["loading_unloading_cost"])),
+        t(L, "pc_shrink", amt=_money(res["shrinkage_loss"])),
+        t(L, "pc_holding", days=_days(res["days_held"], L), amt=_money(res["holding_cost"])),
+    ]
+    total_cost = round(sum(float(res.get(k) or 0) for k in (
+        "transport_cost", "mandi_fee", "loading_unloading_cost", "shrinkage_loss", "holding_cost")), 2)
+    lines.append(t(L, "cost_total", amt=_money(total_cost)))
+    lines.append(t(L, "pc_net", pword_cap=pword[:1].upper() + pword[1:], amt=_money(abs(res["net_profit_per_qtl"]))))
+    if p["quantity_qtl"]:
+        lines.append(_total_line(res["net_profit_per_qtl"], p["quantity_qtl"], L))
     return _footer(lines, L)
 
 
@@ -493,6 +552,7 @@ _HANDLERS = {
     "best_time": _best_time,
     "forecast": _forecast,
     "profit": _profit,
+    "cost": _cost,
     "model_info": _model_info,
 }
 

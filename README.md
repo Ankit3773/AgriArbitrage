@@ -249,7 +249,28 @@ source.
 4. Punjabi: if the device has no Punjabi voice, the text is transliterated Gurmukhi → Devanagari and
    read with a Hindi voice (a one-time note says so).
 
+5. 🗣️ **Hands-free:** after the bot finishes speaking, the mic starts listening again by itself
+   (switches off after two silent tries, on a mic error or when the panel closes).
+
 Manual voice test steps: [`VOICE_TEST_CHECKLIST.md`](VOICE_TEST_CHECKLIST.md).
+
+### Interactive conversation
+
+- **Asks one thing at a time:** "Where should I sell onion?" without a quantity gets "How much onion do
+  you have?" with buttons 5 / 10 / 25 / 50 quintal and ✏️ Other; then "From which mandi?" with the four
+  Punjab mandis. "Where should I sell my crop?" first shows 🥔 🧅 🍅 🌾. Tapping or typing the answer
+  continues; this happens before any LLM call, so it works the same in offline / `DEMO_MODE`.
+- **Follow-up chips** under every answer, e.g. after where-to-sell: "Wait 3 days?", "Cost to Jaipur?",
+  "Today's price?" (in the chosen language).
+- **Card quantity stepper:** −/+ or type a quantity; totals are recomputed in the browser from the
+  card's per-quintal numbers (no server call, no LLM).
+- **Sell today or wait?** on the card: net profit today / in 3 days (/ in 7 days when that is the
+  pipeline's best day; the pipeline does not save a 7-day forecast) from the best-time-to-sell results,
+  labelled "Prediction (demo data)" on synthetic data, hidden if that data is missing.
+- **Share on WhatsApp:** opens `wa.me` with a short summary (crop, quantity, best market, net amount,
+  data source, date) in the chosen language.
+- **Today's prices strip** in the greeting: one real Agmarknet price per crop; crops that time out are
+  left out, and no strip is shown if Agmarknet gives nothing.
 
 ### How to run
 
@@ -258,7 +279,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # add GEMINI_API_KEY (and optionally GROQ_API_KEY, DATA_GOV_API_KEY)
 python3 dashboard.py          # open http://localhost:8000 in Chrome, click 🌾
-python3 -m pytest             # 50 chat-layer tests, offline, no network needed
+python3 -m pytest             # 103 chat-layer tests, offline, no network needed
 ```
 
 **`DEMO_MODE=1`** in `.env` forces the offline bot: no LLM calls and no API keys needed. Use it for a

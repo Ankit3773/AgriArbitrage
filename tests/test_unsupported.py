@@ -64,6 +64,6 @@ def test_farmer_form_rejects_unsupported(lang):
 
 
 def test_mixed_supported_and_unsupported_crop_is_answered():
-    r = ask("I grow rice and onion, where should I sell onion from Amritsar?")
+    r = ask("I grow rice and onion, where should I sell 10 quintal onion from Amritsar?")
     assert r["provider"] == "offline"
     assert r["card"]["crop"] == "Onion"

@@ -110,7 +110,11 @@ def _option_row(o: dict, lang: str, qty) -> dict:
 
 
 def _summary(card: dict, lang: str) -> str:
-    """One-line spoken summary for the 🔊 Suno button (numbers copied from the card)."""
+    """
+    One-line spoken summary for the 🔊 Suno button (numbers copied from the card).
+    Also stores "summary_head" / "summary_tail" and the total-sentence templates, so the
+    browser can rebuild the summary when the farmer changes the quantity on the card.
+    """
     def pw(v):
         return t(lang, "profit" if v >= 0 else "loss")
 
@@ -118,21 +122,64 @@ def _summary(card: dict, lang: str) -> str:
     focus = card.get("focus")
     b = focus or best  # "aur Delhi mein?" -> speak about Delhi first
     if focus:
-        line = t(lang, "card_summary_pick", crop=card["crop_label"], mandi=focus["label"],
+        head = t(lang, "card_summary_pick", crop=card["crop_label"], mandi=focus["label"],
                  pword=pw(focus["net_profit_per_qtl"]), profit=_money(abs(focus["net_profit_per_qtl"])))
     else:
-        line = t(lang, "card_summary", crop=card["crop_label"], mandi=best["label"],
+        head = t(lang, "card_summary", crop=card["crop_label"], mandi=best["label"],
                  pword=pw(best["net_profit_per_qtl"]), profit=_money(abs(best["net_profit_per_qtl"])))
+    tail = []
+    if focus:
+        tail.append(t(lang, "card_summary_best", mandi=best["label"], pword=pw(best["net_profit_per_qtl"]),
+                      profit=_money(abs(best["net_profit_per_qtl"]))))
+    bt = card.get("best_time")
+    if bt and bt.get("advice_label"):
+        tail.append(t(lang, "card_summary_time", advice=bt["advice_label"]))
+    card["summary_head"] = head
+    card["summary_tail"] = " ".join(tail)
+    card["summary_net_key"] = "focus" if focus else "best"
+    q_tpl = t(lang, "qty", q="{q}")
+    card["summary_total_tpl"] = {
+        "profit": t(lang, "card_summary_total", qty=q_tpl, pword=pw(1), amt="{amt}"),
+        "loss": t(lang, "card_summary_total", qty=q_tpl, pword=pw(-1), amt="{amt}"),
+    }
+    line = head
     if card.get("quantity_qtl") and "total_profit" in b:
         line += " " + t(lang, "card_summary_total", qty=t(lang, "qty", q=f"{card['quantity_qtl']:g}"),
                         pword=pw(b["total_profit"]), amt=_money(abs(b["total_profit"])))
-    if focus:
-        line += " " + t(lang, "card_summary_best", mandi=best["label"], pword=pw(best["net_profit_per_qtl"]),
-                        profit=_money(abs(best["net_profit_per_qtl"])))
-    bt = card.get("best_time")
-    if bt and bt.get("advice_label"):
-        line += " " + t(lang, "card_summary_time", advice=bt["advice_label"])
+    if card["summary_tail"]:
+        line += " " + card["summary_tail"]
     return line
+
+
+def _timing_section(crop: str, origin: str, qty, lang: str):
+    """
+    "Sell today or wait?" rows (sell_timing.py, built on best_time_to_sell results):
+    today / in 3 days / in 7 days net profit per quintal. None when that data is missing.
+    """
+    try:
+        from sell_timing import tool_get_sell_timing
+        res = tool_get_sell_timing(crop, origin)
+        if not isinstance(res, dict) or "error" in res or not res.get("rows"):
+            return None
+        rows = []
+        for r in res["rows"]:
+            row = {
+                "key": r["key"], "days_ahead": r["days_ahead"], "is_best": bool(r["is_best"]),
+                "date": r.get("date") or "", "mandi": r["sell_at"], "label": local_name(r["sell_at"], lang),
+                "net_profit_per_qtl": r["net_profit_per_qtl"],
+                "net_profit_per_qtl_inr": _money(r["net_profit_per_qtl"]),
+            }
+            if qty:
+                total = round(float(r["net_profit_per_qtl"]) * qty, 2)
+                row["total_profit"] = total
+                row["total_profit_inr"] = _money(total)
+            rows.append(row)
+        return {"synthetic": res.get("data_source") == "synthetic", "data_source": res.get("data_source"),
+                "advice": res.get("advice", ""), "advice_label": translate_advice(res.get("advice", ""), lang),
+                "best_days_ahead": res.get("best_days_ahead"), "rows": rows}
+    except Exception as e:  # optional section: hide it on any problem
+        logging.warning(f"timing section skipped: {e}")
+        return None
 
 
 # ── Live "sell today" card (get_live_sell_options) ──────────────────────────
@@ -212,10 +259,26 @@ def _live_card(res: dict, message: str, history, lang: str, data_source: str, fo
         card["gap_note"] = t(lang, "ls_gap", items=items)
     line = t(lang, "card_summary_live", crop=card["crop_label"], mandi=best["label"],
              net=best["net_profit_per_qtl_inr"])
+    card["summary_head"] = line
+    card["summary_tail"] = ""
+    card["summary_net_key"] = "best"
+    live_tpl = t(lang, "card_summary_live_total", qty=t(lang, "qty", q="{q}"), amt="{amt}")
+    card["summary_total_tpl"] = {"profit": live_tpl, "loss": live_tpl}
     if qty and "total_profit_inr" in best:
         line += " " + t(lang, "card_summary_live_total", qty=t(lang, "qty", q=f"{qty:g}"),
                         amt=best["total_profit_inr"])
     card["summary"] = line
+    timing = _timing_section(card["crop"], origin, qty, lang)
+    if timing:
+        card["timing"] = timing
+    return card
+
+
+def _stamp(card):
+    """Date for the WhatsApp share text: today's live price date, else today's date."""
+    if card is not None:
+        from datetime import date
+        card["as_of"] = card.get("live_date") or date.today().isoformat()
     return card
 
 
@@ -233,7 +296,7 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
     try:
         live = _live_sell_result(tool_results)
         if live and live.get("crop") in SUPPORTED_CROPS:
-            return _live_card(live, message, history, lang, data_source, form)
+            return _stamp(_live_card(live, message, history, lang, data_source, form))
         crop, origin, rec, focus = _pick_context(tool_results)
         if form and not crop:
             crop = canonical_crop(form.get("crop"))
@@ -307,8 +370,11 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
                 card["local"]["forecast_price"] = local["forecast_price_rs_qtl"]
                 card["local"]["forecast_price_inr"] = _money(local["forecast_price_rs_qtl"])
 
+        timing = _timing_section(crop, origin, qty, lang)
+        if timing:
+            card["timing"] = timing
         card["summary"] = _summary(card, lang)
-        return card
+        return _stamp(card)
     except Exception as e:  # a card is a bonus: never let it break the reply
         logging.exception(f"build_card failed: {e}")
         return None

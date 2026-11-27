@@ -618,3 +618,137 @@ def translate_advice(advice: str, lang: str) -> str:
     if m:
         return t(lang, "advice_wait", n=m.group(1))
     return a
+
+
+# ── Interactive conversation (phase 7): slot questions, follow-up chips, sell-today-vs-wait,
+#    quantity stepper, WhatsApp share, live prices strip, hands-free. Merged into the tables
+#    above so t() and /chat_i18n.js pick them up. Labels only: every number is filled in by the
+#    caller from a tool result (the "3" / "7" in fu_wait / timing labels are fixed horizons).
+_FLOW_TEMPLATES = {
+    "en": {
+        "ask_crop": "Which crop do you want to sell? Tap one below, or type it.",
+        "ask_qty": "How much {crop} do you have? Tap a quantity in quintal, or type a number.",
+        "ask_origin": "From which mandi will you sell your {crop}? Tap your mandi below.",
+        "ask_retry": "Sorry, I did not get that.",
+        "slot_qty": "{q} quintal", "slot_from": "from {origin}",
+        "fu_wait": "Wait 3 days?", "fu_cost": "Cost to {mandi}?", "fu_today": "Today's price?",
+        "fu_where": "Where to sell?", "fu_when": "When to sell?", "fu_accuracy": "How accurate is this?",
+        "fu_and_in": "And in {mandi}?", "fu_where_crop": "Where to sell {crop}?",
+        "fu_today_crop": "Today's {crop} price?",
+        "tm_head": "**Sell today or wait?** · {label}",
+        "tm_demo": "Prediction (demo data)", "tm_model": "Prediction (model)",
+        "tm_today": "Today", "tm_in": "In {n} days",
+        "tm_line": "- {when}: {mandi}, {pword} {amt}/{u}{tag}", "tm_best_tag": " ← best",
+        "cost_head": "**Cost to sell {crop} in {mandi}** (from {origin}): buy price {buy}/{u}, expected price {sell}/{u}",
+        "cost_total": "Total cost: {amt}/{u}",
+    },
+    "hi": {
+        "ask_crop": "कौन सी फसल बेचनी है? नीचे से चुनिए या लिखिए।",
+        "ask_qty": "आपके पास कितने क्विंटल {crop} है? नीचे से चुनिए या संख्या लिखिए।",
+        "ask_origin": "आप {crop} किस मंडी से बेचेंगे? नीचे अपनी मंडी चुनिए।",
+        "ask_retry": "माफ़ कीजिए, समझ नहीं पाया।",
+        "slot_qty": "{q} क्विंटल", "slot_from": "{origin} से",
+        "fu_wait": "3 दिन रुकूँ?", "fu_cost": "{mandi} तक खर्चा कितना?", "fu_today": "आज का भाव?",
+        "fu_where": "कहाँ बेचूँ?", "fu_when": "कब बेचूँ?", "fu_accuracy": "यह कितना सटीक है?",
+        "fu_and_in": "और {mandi} में?", "fu_where_crop": "{crop} कहाँ बेचूँ?",
+        "fu_today_crop": "आज {crop} का भाव?",
+        "tm_head": "**आज बेचें या रुकें?** · {label}",
+        "tm_demo": "अनुमान (डेमो डेटा)", "tm_model": "अनुमान (मॉडल)",
+        "tm_today": "आज", "tm_in": "{n} दिन बाद",
+        "tm_line": "- {when}: {mandi}, {pword} {amt}/{u}{tag}", "tm_best_tag": " ← सबसे अच्छा",
+        "cost_head": "**{mandi} में {crop} बेचने का खर्चा** ({origin} से): खरीद भाव {buy}/{u}, अनुमानित भाव {sell}/{u}",
+        "cost_total": "कुल खर्चा: {amt}/{u}",
+    },
+    "pa": {
+        "ask_crop": "ਕਿਹੜੀ ਫ਼ਸਲ ਵੇਚਣੀ ਹੈ? ਹੇਠਾਂ ਚੁਣੋ ਜਾਂ ਲਿਖੋ।",
+        "ask_qty": "ਤੁਹਾਡੇ ਕੋਲ ਕਿੰਨੇ ਕੁਇੰਟਲ {crop} ਹੈ? ਹੇਠਾਂ ਚੁਣੋ ਜਾਂ ਗਿਣਤੀ ਲਿਖੋ।",
+        "ask_origin": "ਤੁਸੀਂ {crop} ਕਿਹੜੀ ਮੰਡੀ ਤੋਂ ਵੇਚੋਗੇ? ਹੇਠਾਂ ਆਪਣੀ ਮੰਡੀ ਚੁਣੋ।",
+        "ask_retry": "ਮਾਫ਼ ਕਰਨਾ, ਸਮਝ ਨਹੀਂ ਆਇਆ।",
+        "slot_qty": "{q} ਕੁਇੰਟਲ", "slot_from": "{origin} ਤੋਂ",
+        "fu_wait": "3 ਦਿਨ ਰੁਕਾਂ?", "fu_cost": "{mandi} ਤੱਕ ਖਰਚਾ ਕਿੰਨਾ?", "fu_today": "ਅੱਜ ਦਾ ਭਾਅ?",
+        "fu_where": "ਕਿੱਥੇ ਵੇਚਾਂ?", "fu_when": "ਕਦੋਂ ਵੇਚਾਂ?", "fu_accuracy": "ਇਹ ਕਿੰਨਾ ਸਹੀ ਹੈ?",
+        "fu_and_in": "ਤੇ {mandi} ਵਿੱਚ?", "fu_where_crop": "{crop} ਕਿੱਥੇ ਵੇਚਾਂ?",
+        "fu_today_crop": "ਅੱਜ {crop} ਦਾ ਭਾਅ?",
+        "tm_head": "**ਅੱਜ ਵੇਚੀਏ ਜਾਂ ਰੁਕੀਏ?** · {label}",
+        "tm_demo": "ਅੰਦਾਜ਼ਾ (ਡੈਮੋ ਡਾਟਾ)", "tm_model": "ਅੰਦਾਜ਼ਾ (ਮਾਡਲ)",
+        "tm_today": "ਅੱਜ", "tm_in": "{n} ਦਿਨ ਬਾਅਦ",
+        "tm_line": "- {when}: {mandi}, {pword} {amt}/{u}{tag}", "tm_best_tag": " ← ਸਭ ਤੋਂ ਵਧੀਆ",
+        "cost_head": "**{mandi} ਵਿੱਚ {crop} ਵੇਚਣ ਦਾ ਖਰਚਾ** ({origin} ਤੋਂ): ਖਰੀਦ ਭਾਅ {buy}/{u}, ਅੰਦਾਜ਼ਨ ਭਾਅ {sell}/{u}",
+        "cost_total": "ਕੁੱਲ ਖਰਚਾ: {amt}/{u}",
+    },
+}
+
+_FLOW_UI = {
+    "en": {
+        "opt_other": "✏️ Other", "other_placeholder": "Type quantity in quintal, e.g. 12",
+        "hf_on_title": "Hands-free ON: I listen again after each reply (tap to turn off)",
+        "hf_off_title": "Hands-free OFF (tap to turn on)",
+        "hf_on_status": "🗣️ Hands-free on: speak after each reply.", "hf_off_status": "🗣️ Hands-free off.",
+        "strip_title": "📈 Today's mandi prices (Agmarknet)", "strip_loading": "📈 Loading today's prices…",
+        "card": {
+            "qty_label": "Quantity (quintal)", "qty_minus": "Less", "qty_plus": "More",
+            "timing_title": "Sell today or wait?", "timing_today": "Today", "timing_in": "In {n} days",
+            "timing_best": "BEST",
+            "share": "Share on WhatsApp", "share_head": "🌾 AgriBot advice: {crop}",
+            "share_qty": "Quantity: {q} quintal, from {origin}", "share_from": "From: {origin}",
+            "share_best": "Best market: {mandi}",
+            "share_net": "Net profit: {amt} per quintal", "share_loss": "Net loss: {amt} per quintal",
+            "share_total": "Total for {q} quintal: {amt}", "share_total_loss": "Total loss for {q} quintal: {amt}",
+            "share_get": "You get: {amt} per quintal (after transport, fee, loading)",
+            "share_get_total": "In hand for {q} quintal: {amt}",
+            "share_src_live": "Data: today's real Agmarknet prices ({date})",
+            "share_src_demo": "Data: prediction from demo (synthetic) data",
+            "share_src_real": "Data: model prediction", "share_date": "Date: {date}",
+        },
+    },
+    "hi": {
+        "opt_other": "✏️ दूसरी मात्रा", "other_placeholder": "मात्रा क्विंटल में लिखें, जैसे 12",
+        "hf_on_title": "हैंड्स-फ़्री चालू: हर जवाब के बाद मैं फिर सुनूँगा (बंद करने के लिए दबाएँ)",
+        "hf_off_title": "हैंड्स-फ़्री बंद (चालू करने के लिए दबाएँ)",
+        "hf_on_status": "🗣️ हैंड्स-फ़्री चालू: हर जवाब के बाद बोलिए।", "hf_off_status": "🗣️ हैंड्स-फ़्री बंद।",
+        "strip_title": "📈 आज के मंडी भाव (एगमार्कनेट)", "strip_loading": "📈 आज के भाव आ रहे हैं…",
+        "card": {
+            "qty_label": "मात्रा (क्विंटल)", "qty_minus": "कम", "qty_plus": "ज़्यादा",
+            "timing_title": "आज बेचें या रुकें?", "timing_today": "आज", "timing_in": "{n} दिन बाद",
+            "timing_best": "सबसे अच्छा",
+            "share": "WhatsApp पर भेजें", "share_head": "🌾 एग्रीबॉट सलाह: {crop}",
+            "share_qty": "मात्रा: {q} क्विंटल, {origin} से", "share_from": "मंडी: {origin} से",
+            "share_best": "सबसे अच्छी मंडी: {mandi}",
+            "share_net": "शुद्ध मुनाफ़ा: {amt} प्रति क्विंटल", "share_loss": "शुद्ध घाटा: {amt} प्रति क्विंटल",
+            "share_total": "{q} क्विंटल पर कुल: {amt}", "share_total_loss": "{q} क्विंटल पर कुल घाटा: {amt}",
+            "share_get": "आपको मिलेगा: {amt} प्रति क्विंटल (भाड़ा, फ़ीस, लदाई के बाद)",
+            "share_get_total": "{q} क्विंटल पर हाथ में: {amt}",
+            "share_src_live": "डेटा: आज के असली एगमार्कनेट भाव ({date})",
+            "share_src_demo": "डेटा: डेमो (नकली) डेटा से अनुमान",
+            "share_src_real": "डेटा: मॉडल का अनुमान", "share_date": "तारीख: {date}",
+        },
+    },
+    "pa": {
+        "opt_other": "✏️ ਹੋਰ ਮਾਤਰਾ", "other_placeholder": "ਮਾਤਰਾ ਕੁਇੰਟਲ ਵਿੱਚ ਲਿਖੋ, ਜਿਵੇਂ 12",
+        "hf_on_title": "ਹੈਂਡਸ-ਫ੍ਰੀ ਚਾਲੂ: ਹਰ ਜਵਾਬ ਤੋਂ ਬਾਅਦ ਮੈਂ ਮੁੜ ਸੁਣਾਂਗਾ (ਬੰਦ ਕਰਨ ਲਈ ਦਬਾਓ)",
+        "hf_off_title": "ਹੈਂਡਸ-ਫ੍ਰੀ ਬੰਦ (ਚਾਲੂ ਕਰਨ ਲਈ ਦਬਾਓ)",
+        "hf_on_status": "🗣️ ਹੈਂਡਸ-ਫ੍ਰੀ ਚਾਲੂ: ਹਰ ਜਵਾਬ ਤੋਂ ਬਾਅਦ ਬੋਲੋ।", "hf_off_status": "🗣️ ਹੈਂਡਸ-ਫ੍ਰੀ ਬੰਦ।",
+        "strip_title": "📈 ਅੱਜ ਦੇ ਮੰਡੀ ਭਾਅ (ਐਗਮਾਰਕਨੈੱਟ)", "strip_loading": "📈 ਅੱਜ ਦੇ ਭਾਅ ਆ ਰਹੇ ਹਨ…",
+        "card": {
+            "qty_label": "ਮਾਤਰਾ (ਕੁਇੰਟਲ)", "qty_minus": "ਘੱਟ", "qty_plus": "ਵੱਧ",
+            "timing_title": "ਅੱਜ ਵੇਚੀਏ ਜਾਂ ਰੁਕੀਏ?", "timing_today": "ਅੱਜ", "timing_in": "{n} ਦਿਨ ਬਾਅਦ",
+            "timing_best": "ਸਭ ਤੋਂ ਵਧੀਆ",
+            "share": "WhatsApp ਤੇ ਭੇਜੋ", "share_head": "🌾 ਐਗਰੀਬੋਟ ਸਲਾਹ: {crop}",
+            "share_qty": "ਮਾਤਰਾ: {q} ਕੁਇੰਟਲ, {origin} ਤੋਂ", "share_from": "ਮੰਡੀ: {origin} ਤੋਂ",
+            "share_best": "ਸਭ ਤੋਂ ਵਧੀਆ ਮੰਡੀ: {mandi}",
+            "share_net": "ਸ਼ੁੱਧ ਮੁਨਾਫ਼ਾ: {amt} ਪ੍ਰਤੀ ਕੁਇੰਟਲ", "share_loss": "ਸ਼ੁੱਧ ਘਾਟਾ: {amt} ਪ੍ਰਤੀ ਕੁਇੰਟਲ",
+            "share_total": "{q} ਕੁਇੰਟਲ ਤੇ ਕੁੱਲ: {amt}", "share_total_loss": "{q} ਕੁਇੰਟਲ ਤੇ ਕੁੱਲ ਘਾਟਾ: {amt}",
+            "share_get": "ਤੁਹਾਨੂੰ ਮਿਲੇਗਾ: {amt} ਪ੍ਰਤੀ ਕੁਇੰਟਲ (ਭਾੜਾ, ਫ਼ੀਸ, ਲਦਾਈ ਤੋਂ ਬਾਅਦ)",
+            "share_get_total": "{q} ਕੁਇੰਟਲ 'ਤੇ ਹੱਥ ਵਿੱਚ: {amt}",
+            "share_src_live": "ਡਾਟਾ: ਅੱਜ ਦੇ ਅਸਲ ਐਗਮਾਰਕਨੈੱਟ ਭਾਅ ({date})",
+            "share_src_demo": "ਡਾਟਾ: ਡੈਮੋ (ਨਕਲੀ) ਡਾਟਾ ਤੋਂ ਅੰਦਾਜ਼ਾ",
+            "share_src_real": "ਡਾਟਾ: ਮਾਡਲ ਦਾ ਅੰਦਾਜ਼ਾ", "share_date": "ਤਾਰੀਖ: {date}",
+        },
+    },
+}
+
+for _lg in LANGS:
+    TEMPLATES[_lg].update(_FLOW_TEMPLATES[_lg])
+    _card = _FLOW_UI[_lg].pop("card")
+    UI_STRINGS[_lg].update(_FLOW_UI[_lg])
+    UI_STRINGS[_lg]["card"].update(_card)

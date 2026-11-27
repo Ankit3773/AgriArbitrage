@@ -623,7 +623,7 @@ STRICT RULES:
 # ════════════════════════════════════════════════════════════════════════════════
 
 def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang: str | None = None,
-             form: dict | None = None) -> dict:
+             form: dict | None = None, pending: dict | None = None) -> dict:
     """
     Parameters
     ----------
@@ -635,6 +635,8 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
                  If missing/invalid, it is detected from the message script (Latin -> 'en').
     form       : Optional farmer-mode form {"crop", "quantity_qtl", "origin_mandi"}. Answered
                  directly by the offline rule-based bot (instant, no LLM) and always gives a card.
+    pending    : Optional open question from the previous reply ("pending" key), sent back by the
+                 browser so a tapped or typed answer continues the slot-filling flow (chat_flow.py).
 
     Returns
     -------
@@ -646,6 +648,9 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
       "lang"         : "en" | "hi" | "pa" (the reply language)
       "data_source"  : "real" | "synthetic" | "unknown"
       "card"         : dict | None — recommendation card built from tool JSON (chat_cards.py)
+      "options"      : dict | None — tap buttons when the bot asks for a missing crop / quantity / mandi
+      "pending"      : dict | None — the open question; the browser sends it back with the next message
+      "followups"    : list — 2-3 contextual next questions [{"label", "text"}]
     """
     from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
     from lang_data import LANGS, t
@@ -674,11 +679,31 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     if scoped:
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
-                "lang": lang, "data_source": data_source}
+                "lang": lang, "data_source": data_source, "card": None, "options": None, "pending": None,
+                "followups": _followups(None, lang)}
 
     # ── Farmer mode form: deterministic answer + card, no LLM needed ─────────
     if form is not None:
-        return _run_form(form, message, safe_history, lang, data_source)
+        out = _run_form(form, message, safe_history, lang, data_source)
+        out.update({"options": None, "pending": None,
+                    "followups": _followups("where_to_sell" if out.get("card") else None, lang,
+                                            out.get("card"), out.get("tool_results"))})
+        return out
+
+    # ── Slot-filling: ask for ONE missing item (crop / quantity / origin) with tap options ──
+    flow = None
+    try:
+        from chat_flow import resolve
+        flow = resolve(message, safe_history, lang, pending)
+    except Exception as e:  # the flow is a convenience: never block an answer
+        logging.exception(f"chat_flow failed: {e}")
+    if flow and flow.get("ask"):
+        logging.info(f"[chat] provider=flow asked for {flow['ask']}")
+        return {"reply": flow["reply"], "tools_used": [], "tool_results": [], "provider": "flow",
+                "lang": lang, "data_source": data_source, "card": None,
+                "options": flow["options"], "pending": flow["pending"], "followups": []}
+    if flow:
+        message = flow["message"]  # with slots collected from taps, e.g. "... (10 quintal Potato, from Amritsar)"
 
     # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
     # so the get_live_sell_options tool call inside the LLM turn is instant.
@@ -706,6 +731,7 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     reply = out.get("reply", "")
     if out.get("provider") in ("gemini", "groq"):
         reply = _enforce_live_rules(reply, out.get("tool_results", []), lang)
+    intent, asked = _answered_intent(message, safe_history, lang, flow)
     return {
         "reply":        reply,
         "tools_used":   out.get("tools_used", []),
@@ -714,7 +740,31 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "lang":         lang,
         "data_source":  data_source,
         "card":         card,
+        "options":      None,
+        "pending":      None,
+        "followups":    _followups(intent, lang, card, out.get("tool_results", []), asked),
     }
+
+
+def _answered_intent(message: str, history: list, lang: str, flow: dict | None):
+    """(intent, sell mandi asked about) of the question just answered, for the follow-up chips."""
+    try:
+        import offline_bot
+        p = offline_bot.parse(message, history, lang)
+        if not p.get("crop"):
+            return (p["intent"] if p["intent"] == "model_info" else None), None
+        return p["intent"], p.get("sell_mandi")
+    except Exception:
+        return (flow or {}).get("intent"), None
+
+
+def _followups(intent, lang, card=None, tool_results=None, asked=None) -> list:
+    try:
+        from chat_flow import followups
+        return followups(intent, lang, card, tool_results, asked)
+    except Exception as e:  # chips are optional
+        logging.warning(f"follow-up chips skipped: {e}")
+        return []
 
 
 def _enforce_live_rules(reply: str, tool_results: list, lang: str) -> str:

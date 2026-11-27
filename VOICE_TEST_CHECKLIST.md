@@ -135,6 +135,18 @@ macOS and Chrome normally have **no Punjabi voice**, so this is the expected dem
 - [ ] Safari: mic may work (it ships `webkitSpeechRecognition`); if not, the localized "Voice input stopped"
       message appears and typing still works.
 
+## 13. Hands-free (phase 7)
+
+- [ ] In Chrome, the 🗣️ button shows in the chat header (hidden in Firefox). Tap it: it turns red, a
+      localized "Hands-free on" line appears and the mic starts listening.
+- [ ] Ask "Where should I sell onion?" by voice. The bot asks for the quantity (buttons shown), reads the
+      question aloud, and **after it finishes speaking** the mic starts again by itself. Say "10 quintal".
+- [ ] Same for the mandi question; then the full answer is read and the mic starts again.
+- [ ] With read-aloud 🔇 off, the mic restarts about half a second after each reply arrives.
+- [ ] Stay silent twice in a row: hands-free switches itself off ("Hands-free off").
+- [ ] Closing the chat panel, or tapping 🗣️ again, turns hands-free off and stops the mic.
+- [ ] Blocked mic permission: the usual mic error shows and hands-free switches off (no loop).
+
 ## Notes
 
 - Voice is purely in the browser. The server, `/api/chat` and `run_chat` are unchanged by phase 4.
