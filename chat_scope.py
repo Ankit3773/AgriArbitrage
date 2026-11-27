@@ -82,12 +82,54 @@ def _find(text: str, synonyms: dict) -> list:
     return [c for _, c in sorted(hits)]
 
 
+# ── Typo tolerance ("potatoe", "amritsr", "jaipr", "tamatr") ──────────────────
+_TOKEN_RE = re.compile(r"[a-z]+")
+_FUZZY_MIN_LEN = 5      # short words ("dal", "aur") are never fuzzy-matched
+_FUZZY_CUTOFF = 0.8     # difflib ratio; 0.8 lets one wrong/missing letter through
+
+
+def _known_words() -> set:
+    """Every exact Latin word we already understand (fuzzy matching skips these)."""
+    words = set()
+    for table in (CROP_SYNONYMS, MANDI_SYNONYMS):
+        for ws in table.values():
+            words.update(w for w in ws if w.isascii())
+    words.update(w for w in UNSUPPORTED_CROP_WORDS if w.isascii())
+    words.update(w for w in UNSUPPORTED_PLACE_WORDS if w.isascii())
+    return words
+
+
+_KNOWN = _known_words()
+
+
+def _find_fuzzy(text: str, synonyms: dict) -> list:
+    """Closest synonym for each unknown Latin word of 5+ letters (spelling mistakes)."""
+    import difflib
+    vocab = {w: canon for canon, ws in synonyms.items() for w in ws if w.isascii() and " " not in w}
+    hits = []
+    for m in _TOKEN_RE.finditer(text):
+        tok = m.group(0)
+        if len(tok) < _FUZZY_MIN_LEN or tok in _KNOWN:
+            continue
+        best = difflib.get_close_matches(tok, vocab.keys(), n=1, cutoff=_FUZZY_CUTOFF)
+        if best and vocab[best[0]] not in [c for _, c in hits]:
+            hits.append((m.start(), vocab[best[0]]))
+    return [c for _, c in sorted(hits)]
+
+
+def _find_tolerant(text: str, synonyms: dict) -> list:
+    """Exact synonym matches first; fuzzy matches only for names not already found."""
+    exact = _find(text, synonyms)
+    extra = [c for c in _find_fuzzy(text, synonyms) if c not in exact]
+    return exact + extra
+
+
 def find_crops(text: str) -> list:
-    return _find(normalize_text(text), CROP_SYNONYMS)
+    return _find_tolerant(normalize_text(text), CROP_SYNONYMS)
 
 
 def find_mandis(text: str) -> list:
-    return _find(normalize_text(text), MANDI_SYNONYMS)
+    return _find_tolerant(normalize_text(text), MANDI_SYNONYMS)
 
 
 def find_unsupported(text: str) -> dict:

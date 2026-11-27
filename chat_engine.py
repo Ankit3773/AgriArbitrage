@@ -335,6 +335,32 @@ def tool_get_model_info() -> dict:
     }
 
 
+def tool_get_mandi_comparison(crop: str, mandi: str) -> dict:
+    """
+    Current and forecast price of a crop in one mandi from table_multi_mandi_comparison.csv
+    (used by the chat cards for the "sell locally" row). That CSV may be missing:
+    then an error dict is returned and the card simply hides the row.
+    """
+    crop  = (crop or "").strip().title()
+    mandi = (mandi or "").strip().title()
+    rows = _read_csv("table_multi_mandi_comparison.csv")
+    if not rows:
+        return {"error": "table_multi_mandi_comparison.csv not available."}
+    match = next((r for r in rows if r.get("crop", "").strip() == crop
+                  and r.get("mandi", "").strip() == mandi), None)
+    if not match:
+        return {"error": f"No comparison row for {crop} in {mandi}."}
+    try:
+        out = {"crop": crop, "mandi": mandi, "current_price_rs_qtl": float(match.get("current_price"))}
+    except (TypeError, ValueError):
+        return {"error": f"Bad comparison row for {crop} in {mandi}."}
+    try:
+        out["forecast_price_rs_qtl"] = float(match.get("forecast_price"))
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
 def tool_get_live_price(crop: str, mandi: str = None) -> dict:
     """
     Today's REAL Agmarknet mandi price (live_prices.py) for a config.py crop,
@@ -534,7 +560,8 @@ STRICT RULES:
 #  MAIN ENTRY POINT (provider chain via llm_provider.py)
 # ════════════════════════════════════════════════════════════════════════════════
 
-def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang: str | None = None) -> dict:
+def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang: str | None = None,
+             form: dict | None = None) -> dict:
     """
     Parameters
     ----------
@@ -544,6 +571,8 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     client_ip  : Caller IP for rate limiting.
     lang       : Optional reply language from the chat's language picker: 'en' | 'hi' | 'pa'.
                  If missing/invalid, it is detected from the message script (Latin -> 'en').
+    form       : Optional farmer-mode form {"crop", "quantity_qtl", "origin_mandi"}. Answered
+                 directly by the offline rule-based bot (instant, no LLM) and always gives a card.
 
     Returns
     -------
@@ -554,6 +583,7 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
       "provider"     : "gemini" | "groq" | "offline" | "scope"
       "lang"         : "en" | "hi" | "pa" (the reply language)
       "data_source"  : "real" | "synthetic" | "unknown"
+      "card"         : dict | None — recommendation card built from tool JSON (chat_cards.py)
     """
     from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
     from lang_data import LANGS, t
@@ -584,6 +614,10 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
                 "lang": lang, "data_source": data_source}
 
+    # ── Farmer mode form: deterministic answer + card, no LLM needed ─────────
+    if form is not None:
+        return _run_form(form, message, safe_history, lang, data_source)
+
     # ── Provider chain: Gemini -> Groq -> offline rule-based (llm_provider.py) ──
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(safe_history)
@@ -601,6 +635,8 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         out = {"reply": o["reply"], "tools_used": o["tools_used"],
                "tool_results": o["tool_results"], "provider": "offline"}
 
+    from chat_cards import build_card
+    card = build_card(out.get("tool_results", []), message, safe_history, lang, data_source)
     return {
         "reply":        out.get("reply", ""),
         "tools_used":   out.get("tools_used", []),
@@ -608,4 +644,33 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "provider":     out.get("provider", "offline"),
         "lang":         lang,
         "data_source":  data_source,
+        "card":         card,
     }
+
+
+def _run_form(form: dict, message: str, history: list, lang: str, data_source: str) -> dict:
+    """Farmer mode: validate the form against config.py, answer offline, attach the card."""
+    import offline_bot
+    from chat_cards import build_card
+    from chat_scope import (SUPPORTED_BUY_MANDIS, canonical_crop, canonical_mandi,
+                            unsupported_reply)
+
+    form = form if isinstance(form, dict) else {}
+    crop = canonical_crop(form.get("crop"))
+    origin = canonical_mandi(form.get("origin_mandi"), SUPPORTED_BUY_MANDIS)
+    bad = [str(v) for v, ok in ((form.get("crop"), crop), (form.get("origin_mandi"), origin)) if v and not ok]
+    if not form.get("crop"):
+        bad.append("?")
+    if bad or not crop:
+        return {"reply": unsupported_reply(bad or ["?"], lang), "tools_used": [], "tool_results": [],
+                "provider": "scope", "lang": lang, "data_source": data_source, "card": None}
+    try:
+        qty = float(form.get("quantity_qtl") or 0)
+    except (TypeError, ValueError):
+        qty = 0.0
+    qty = qty if 0 < qty <= 100000 else None
+    clean = {"crop": crop, "origin_mandi": origin, "quantity_qtl": qty}
+    o = offline_bot.answer(message, history, lang, override=clean)
+    card = build_card(o["tool_results"], message, history, lang, data_source, form=clean)
+    return {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],
+            "provider": "offline", "lang": lang, "data_source": data_source, "card": card}

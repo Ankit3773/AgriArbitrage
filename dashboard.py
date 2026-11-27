@@ -900,7 +900,112 @@ def page_html():
     }
     .replay-btn:hover { color: var(--green); border-color: var(--green2); }
     .replay-btn.speaking { color: white; background: var(--green2); border-color: var(--green2); }
-    .no-tts #chat-tts, .no-tts .replay-btn { display: none; }
+    .no-tts #chat-tts, .no-tts .replay-btn, .no-tts .ac-suno { display: none; }
+
+    /* ── Cards + farmer mode (phase 5) ────────────────────────────────────── */
+    #chat-messages { max-height: min(460px, calc(100vh - 300px)); }
+    .msg.has-card { max-width: 100%; width: 100%; }
+    .agri-card {
+      width: 100%; box-sizing: border-box; margin-top: 4px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; font-size: 13px; color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    }
+    .ac-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+    .ac-title { font-weight: 700; font-size: 14px; line-height: 1.35; }
+    .ac-badge {
+      flex-shrink: 0; font-size: 10.5px; font-weight: 700; border-radius: 10px; padding: 2px 8px;
+      white-space: nowrap;
+    }
+    .ac-badge.demo { background: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
+    .ac-badge.real { background: #e8f5e9; color: #1b5e20; border: 1px solid #a5d6a7; }
+    .ac-best {
+      margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+      background: var(--green2); color: white;
+    }
+    .ac-best.loss { background: #c62828; }
+    .ac-best .ac-k { font-size: 11px; opacity: .85; text-transform: uppercase; letter-spacing: .4px; }
+    .ac-best .ac-mandi { font-size: 20px; font-weight: 800; margin: 2px 0 6px; }
+    .ac-nums { display: flex; gap: 14px; flex-wrap: wrap; }
+    .ac-nums .ac-v { font-size: 17px; font-weight: 800; }
+    .ac-nums .ac-l { font-size: 11px; opacity: .85; }
+    .ac-facts { margin-top: 6px; font-size: 12px; opacity: .92; }
+    .ac-row {
+      margin-top: 8px; padding: 7px 10px; border-radius: 10px;
+      background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.45;
+    }
+    .ac-row b { color: var(--green); }
+    .ac-row.focus { border-color: var(--accent); }
+    .ac-compare { margin-top: 10px; }
+    .ac-compare .ac-ct { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+    .ac-bar-row { display: grid; grid-template-columns: 82px 1fr 78px; gap: 6px; align-items: center; margin: 5px 0; }
+    .ac-bar-name { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ac-bar-track { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; height: 16px; overflow: hidden; }
+    .ac-bar { height: 100%; background: #81c784; border-radius: 7px; min-width: 4px; }
+    .ac-bar.best { background: var(--green2); }
+    .ac-bar.neg { background: #ef9a9a; }
+    .ac-bar-val { font-size: 12px; font-weight: 700; text-align: right; white-space: nowrap; }
+    .ac-bar-val.neg { color: #c62828; }
+    .ac-tag {
+      display: inline-block; font-size: 9.5px; font-weight: 800; border-radius: 6px; padding: 0 4px;
+      margin-left: 3px; background: var(--green2); color: white; vertical-align: middle;
+    }
+    .ac-tag.asked { background: var(--accent); }
+    .ac-suno {
+      margin-top: 10px; width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer;
+      background: var(--bg); border: 2px solid var(--green2); color: var(--green);
+      font-size: 15px; font-weight: 700; font-family: inherit;
+    }
+    .ac-suno.speaking { background: var(--green2); color: white; }
+    .qr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .qr-chip {
+      min-height: 38px; padding: 6px 12px; border-radius: 19px; cursor: pointer; font-size: 13px;
+      background: var(--surface); border: 1px solid var(--green2); color: var(--green); font-family: inherit;
+    }
+    .qr-chip:hover { background: var(--green2); color: white; }
+
+    #chat-toolbar { padding: 10px 12px 0; }
+    #chat-farmer-btn {
+      width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer; font-family: inherit;
+      background: var(--accent); color: white; border: none; font-size: 15px; font-weight: 700;
+    }
+    #chat-farmer {
+      display: none; margin: 10px 12px 0; padding: 12px; border-radius: 14px;
+      background: var(--bg); border: 1px solid var(--border);
+    }
+    #chat-farmer.open { display: block; }
+    #chat-farmer .ff-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    #chat-farmer label { display: block; font-size: 12px; font-weight: 700; color: var(--text); margin: 8px 0 4px; }
+    #chat-farmer select, #chat-farmer input {
+      width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; padding: 6px 10px;
+      border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-family: inherit;
+    }
+    #chat-farmer .ff-actions { display: flex; gap: 8px; margin-top: 12px; }
+    #chat-farmer .ff-actions button {
+      flex: 1; min-height: 46px; border-radius: 12px; font-size: 15px; font-weight: 700;
+      cursor: pointer; font-family: inherit;
+    }
+    #ff-go { background: var(--green2); color: white; border: none; }
+    #ff-cancel { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+
+    /* Phones (380px wide and similar): full-screen panel, big tap targets */
+    @media (max-width: 480px) {
+      #chat-panel {
+        right: 0; left: 0; bottom: 0; top: 0; width: 100vw; max-width: 100vw;
+        height: 100vh; height: 100dvh; border-radius: 0; border: none;
+      }
+      body.chat-open #chat-fab { display: none; }
+      #chat-messages { max-height: none; flex: 1; min-height: 0; }
+      #chat-header { padding: 10px 12px; }
+      #chat-close, #chat-tts, #chat-lang { min-height: 40px; min-width: 40px; font-size: 16px; }
+      #chat-input { font-size: 16px; min-height: 44px; }
+      #chat-send, #chat-mic { min-width: 48px; min-height: 48px; }
+      #chat-suggestions { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+      .suggestion-btn { min-height: 38px; font-size: 13px; flex: 0 0 auto; max-width: 85%; }
+      .msg { max-width: 92%; }
+      .ac-bar-row { grid-template-columns: 74px 1fr 74px; }
+    }
   </style>
 
   <!-- Floating button -->
@@ -926,6 +1031,23 @@ def page_html():
         <button id="chat-close" onclick="toggleChat()" title="Close" aria-label="Close">✕</button>
       </div>
     </div>
+
+    <div id="chat-toolbar">
+      <button id="chat-farmer-btn" onclick="toggleFarmer()">👨‍🌾 Farmer mode</button>
+    </div>
+    <form id="chat-farmer" onsubmit="submitFarmer(event)">
+      <div class="ff-title" id="ff-title">Quick advice: pick crop, quantity, mandi</div>
+      <label for="ff-crop" id="ff-crop-l">Crop</label>
+      <select id="ff-crop"></select>
+      <label for="ff-qty" id="ff-qty-l">Quantity (quintal)</label>
+      <input id="ff-qty" type="number" inputmode="decimal" min="1" max="100000" step="any" value="10" required>
+      <label for="ff-origin" id="ff-origin-l">Your mandi</label>
+      <select id="ff-origin"></select>
+      <div class="ff-actions">
+        <button type="button" id="ff-cancel" onclick="toggleFarmer(false)">Cancel</button>
+        <button type="submit" id="ff-go">Show best mandi</button>
+      </div>
+    </form>
 
     <div id="chat-suggestions"></div>
 
@@ -969,7 +1091,20 @@ def page_html():
     tts_off_title: 'Read replies aloud: OFF (tap to turn on)',
     replay_title: 'Read this reply aloud', stop_speaking_title: 'Stop reading',
     pa_voice_note: 'ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.',
-    tts_replace: [['/qtl', ' per quintal'], ['qtl', 'quintal']]
+    tts_replace: [['/qtl', ' per quintal'], ['qtl', 'quintal']],
+    card: {for_qty: '{q} quintal', from: 'from {origin}', best_mandi: 'Best mandi',
+           net_per_qtl: 'Net profit / quintal', net_loss_per_qtl: 'Net loss / quintal',
+           total: 'Total for {q} quintal', total_loss: 'Total loss for {q} quintal',
+           sell_price: 'Expected price', distance: 'Distance', days: 'Days', best_day: 'Best day to sell',
+           compare: 'Top 3 mandis (net profit / quintal)', local: 'Price in {mandi} now',
+           local_fc: 'forecast {amt}', your_pick: 'You asked about {mandi}', badge_demo: 'Demo data',
+           badge_real: 'Live Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
+           km: 'km', per_q: '/qtl'},
+    farmer_btn: '👨‍🌾 Farmer mode', farmer_title: 'Quick advice: pick crop, quantity, mandi',
+    form_crop: 'Crop', form_qty: 'Quantity (quintal)', form_origin: 'Your mandi',
+    form_go: 'Show best mandi', form_cancel: 'Cancel',
+    form_query: 'Where should I sell {q} quintal {crop} from {origin}?',
+    chip_and_in: 'And in {mandi}?', chip_when: 'When should I sell?', chip_accuracy: 'How accurate is this?'
   }};
   const CHAT_LANG_KEY = 'agribot_lang';
   let chatLang = 'en';
@@ -1015,6 +1150,8 @@ def page_html():
       box.appendChild(b);
     });
 
+    farmerApplyLang();
+
     // "Based on" lines of earlier replies follow the new language too.
     document.querySelectorAll('#chat-messages .tools-line').forEach(el => {
       try { el.textContent = toolsText(JSON.parse(el.dataset.tools || '[]')); } catch (e) {}
@@ -1045,6 +1182,7 @@ def page_html():
   function toggleChat() {
     chatOpen = !chatOpen;
     document.getElementById('chat-panel').classList.toggle('open', chatOpen);
+    document.body.classList.toggle('chat-open', chatOpen);
     // Setting textContent removes the badge span, so guard it (it used to throw here and skip the welcome).
     const badge = document.getElementById('chat-badge');
     if (badge) badge.style.display = 'none';
@@ -1075,7 +1213,7 @@ def page_html():
   }
 
   // ── Append a message bubble ──────────────────────────────────────────────────
-  function appendMsg(role, text, toolsUsed, isWelcome) {
+  function appendMsg(role, text, toolsUsed, isWelcome, card) {
     const box = document.getElementById('chat-messages');
     const wrap = document.createElement('div');
     wrap.className = 'msg ' + role;
@@ -1103,6 +1241,14 @@ def page_html():
         speakText(wrap._speakText, wrap._speakLang, rb);
       };
       wrap.appendChild(rb);
+    }
+
+    if (role === 'assistant' && card) {
+      try {
+        wrap.appendChild(renderCard(card));
+        wrap.classList.add('has-card');
+        wrap.appendChild(renderChips(card));
+      } catch (e) { /* a broken card must never hide the text reply */ }
     }
 
     if (toolsUsed && toolsUsed.length) {
@@ -1136,18 +1282,21 @@ def page_html():
   }
 
   // ── Send ─────────────────────────────────────────────────────────────────────
-  async function sendChat() {
+  // opts (optional): {text, form} — used by farmer mode and quick-reply chips.
+  async function sendChat(opts) {
     if (chatBusy) return;
+    opts = (opts && typeof opts === 'object' && !(opts instanceof Event)) ? opts : {};
     const input = document.getElementById('chat-input');
-    const msg   = input.value.trim();
+    const msg   = (opts.text || input.value).trim().slice(0, 500);
     if (!msg) return;
+    document.querySelectorAll('#chat-messages .qr-chips').forEach(el => el.remove());
 
     // Open panel if closed (e.g. triggered by suggestion)
     if (!chatOpen) toggleChat();
 
     stopSpeaking();
     if (micOn) stopMic(true);
-    input.value = '';
+    if (!opts.text) input.value = '';
     updateCharCount();
     appendMsg('user', msg, []);
     chatBusy = true;
@@ -1159,15 +1308,15 @@ def page_html():
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
+        body: JSON.stringify(Object.assign({
           message: msg,
           lang: chatLang,
           history: chatHistory.slice(-11, -1)   // last 10 (excluding the one just added)
-        })
+        }, opts.form ? {form: opts.form} : {}))
       });
       const data = await res.json();
       hideTyping();
-      readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || []));
+      readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card));
     } catch (err) {
       hideTyping();
       readAloud(appendMsg('assistant', L('network_error'), []));
@@ -1177,6 +1326,201 @@ def page_html():
       document.getElementById('chat-mic').disabled = false;
       input.focus();
     }
+  }
+
+  // ══ Cards + farmer mode (phase 5). Every number shown is a string from the card JSON. ══
+  const CHAT_SCOPE = window.AGRIBOT_SCOPE || {
+    crops: ['Potato', 'Onion', 'Tomato', 'Wheat'],
+    buy_mandis: ['Amritsar', 'Jalandhar', 'Ludhiana', 'Phagwara'],
+    sell_mandis: ['Delhi', 'Chandigarh', 'Jaipur'], names: {}
+  };
+  const CROP_ICON = {Potato: '🥔', Onion: '🧅', Tomato: '🍅', Wheat: '🌾'};
+
+  function CL(key) {                       // card label in the current language
+    const c = L('card') || {};
+    return (c[key] !== undefined) ? c[key] : ((CHAT_I18N.en.card || {})[key] || key);
+  }
+  function fill(tpl, vals) {
+    return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (vals[k] !== undefined ? vals[k] : m));
+  }
+  function localName(name, lang) {
+    const n = (CHAT_SCOPE.names || {})[lang || chatLang] || {};
+    return n[name] || name;
+  }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function qtyText(q) { return String(Number(q)); }
+  function unsign(s) { return String(s || '').replace(/^-/, ''); }   // "-₹127" -> "₹127" (label says loss)
+
+  function renderCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    let title = (CROP_ICON[card.crop] || '🌱') + ' ' + card.crop_label;
+    if (card.quantity_qtl) title += ' · ' + fill(CL('for_qty'), {q: qtyText(card.quantity_qtl)});
+    title += ' · ' + fill(CL('from'), {origin: card.origin_label});
+    head.appendChild(el('div', 'ac-title', title));
+    if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
+    else if (card.data_source === 'real') head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+
+    // Best mandi (highlighted)
+    const b = card.best;
+    const loss = Number(b.net_profit_per_qtl) < 0;
+    const best = el('div', 'ac-best' + (loss ? ' loss' : ''));
+    best.appendChild(el('div', 'ac-k', CL('best_mandi')));
+    best.appendChild(el('div', 'ac-mandi', '🏆 ' + b.label));
+    const nums = el('div', 'ac-nums');
+    const n1 = el('div');
+    n1.appendChild(el('div', 'ac-v', unsign(b.net_profit_per_qtl_inr)));
+    n1.appendChild(el('div', 'ac-l', CL(loss ? 'net_loss_per_qtl' : 'net_per_qtl')));
+    nums.appendChild(n1);
+    if (card.quantity_qtl && b.total_profit_inr) {
+      const n2 = el('div');
+      n2.appendChild(el('div', 'ac-v', unsign(b.total_profit_inr)));
+      n2.appendChild(el('div', 'ac-l', fill(CL(Number(b.total_profit) < 0 ? 'total_loss' : 'total'),
+                                            {q: qtyText(card.quantity_qtl)})));
+      nums.appendChild(n2);
+    }
+    best.appendChild(nums);
+    best.appendChild(el('div', 'ac-facts',
+      CL('sell_price') + ' ' + b.forecast_price_inr + CL('per_q') + ' · ' +
+      b.distance_km + ' ' + CL('km') + ' · ' + b.days_held + ' ' + CL('days')));
+    box.appendChild(best);
+
+    // The mandi the farmer asked about ("aur Delhi mein?")
+    if (card.focus) {
+      const f = card.focus;
+      const r = el('div', 'ac-row focus');
+      r.appendChild(el('b', null, fill(CL('your_pick'), {mandi: f.label}) + ': '));
+      let t = f.net_profit_per_qtl_inr + CL('per_q');
+      if (card.quantity_qtl && f.total_profit_inr) t += ' · ' + fill(CL('total'), {q: qtyText(card.quantity_qtl)}) + ' ' + f.total_profit_inr;
+      t += ' · ' + f.distance_km + ' ' + CL('km');
+      r.appendChild(document.createTextNode(t));
+      box.appendChild(r);
+    }
+
+    // Best day to sell (hidden when table_best_time_to_sell.csv is missing)
+    if (card.best_time) {
+      const bt = card.best_time;
+      const r = el('div', 'ac-row');
+      r.appendChild(el('b', null, '📅 ' + CL('best_day') + ': '));
+      r.appendChild(document.createTextNode(
+        [bt.advice_label, bt.date, bt.mandi_label].filter(Boolean).join(' · ')));
+      box.appendChild(r);
+    }
+
+    // Price at the farmer's own mandi (hidden when table_multi_mandi_comparison.csv is missing)
+    if (card.local) {
+      const r = el('div', 'ac-row');
+      r.appendChild(el('b', null, '🏪 ' + fill(CL('local'), {mandi: card.local.label}) + ': '));
+      let t = card.local.current_price_inr + CL('per_q');
+      if (card.local.forecast_price_inr) t += ' (' + fill(CL('local_fc'), {amt: card.local.forecast_price_inr}) + ')';
+      r.appendChild(document.createTextNode(t));
+      box.appendChild(r);
+    }
+
+    // Top-3 comparison: plain-CSS bars, width = |net profit| relative to the largest
+    const rows = card.comparison || [];
+    if (rows.length > 1) {
+      const cmp = el('div', 'ac-compare');
+      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL('compare')));
+      const maxAbs = Math.max(...rows.map(r => Math.abs(Number(r.net_profit_per_qtl)) || 0), 1);
+      rows.forEach(r => {
+        const neg = Number(r.net_profit_per_qtl) < 0;
+        const line = el('div', 'ac-bar-row');
+        const name = el('div', 'ac-bar-name', r.label);
+        if (r.is_best) name.appendChild(el('span', 'ac-tag', '★'));
+        if (r.is_focus) name.appendChild(el('span', 'ac-tag asked', '?'));
+        name.title = r.label;
+        line.appendChild(name);
+        const track = el('div', 'ac-bar-track');
+        const bar = el('div', 'ac-bar' + (r.is_best ? ' best' : '') + (neg ? ' neg' : ''));
+        bar.style.width = Math.max(4, Math.round(Math.abs(Number(r.net_profit_per_qtl)) / maxAbs * 100)) + '%';
+        track.appendChild(bar);
+        line.appendChild(track);
+        line.appendChild(el('div', 'ac-bar-val' + (neg ? ' neg' : ''), r.net_profit_per_qtl_inr));
+        cmp.appendChild(line);
+      });
+      box.appendChild(cmp);
+    }
+
+    // 🔊 Suno: one-line localized summary (built on the server from the same numbers)
+    if (card.summary) {
+      const sb = el('button', 'ac-suno', CL('suno'));
+      sb.type = 'button';
+      sb.title = CL('suno_title');
+      sb.onclick = () => {
+        if (speakingBtn === sb) { stopSpeaking(); return; }
+        speakText(card.summary, card.lang || chatLang, sb);
+      };
+      box.appendChild(sb);
+    }
+    return box;
+  }
+
+  // Quick-reply chips under the latest card (config.py mandis only).
+  function renderChips(card) {
+    const wrap = el('div', 'qr-chips');
+    const add = (label) => {
+      const c = el('button', 'qr-chip', label);
+      c.type = 'button';
+      c.onclick = () => sendChat({text: label});
+      wrap.appendChild(c);
+    };
+    const skip = [card.best && card.best.mandi, card.focus && card.focus.mandi];
+    CHAT_SCOPE.sell_mandis.filter(m => skip.indexOf(m) < 0).slice(0, 2)
+      .forEach(m => add(fill(L('chip_and_in'), {mandi: localName(m)})));
+    add(L('chip_when'));
+    add(L('chip_accuracy'));
+    return wrap;
+  }
+
+  // ── Farmer mode form ───────────────────────────────────────────────────────
+  function fillSelect(id, values) {
+    const sel = document.getElementById(id);
+    const keep = sel.value;
+    sel.innerHTML = '';
+    values.forEach(v => {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = localName(v);
+      sel.appendChild(o);
+    });
+    if (keep && values.indexOf(keep) >= 0) sel.value = keep;
+  }
+
+  function farmerApplyLang() {
+    document.getElementById('chat-farmer-btn').textContent = L('farmer_btn');
+    document.getElementById('ff-title').textContent = L('farmer_title');
+    document.getElementById('ff-crop-l').textContent = L('form_crop');
+    document.getElementById('ff-qty-l').textContent = L('form_qty');
+    document.getElementById('ff-origin-l').textContent = L('form_origin');
+    document.getElementById('ff-go').textContent = L('form_go');
+    document.getElementById('ff-cancel').textContent = L('form_cancel');
+    fillSelect('ff-crop', CHAT_SCOPE.crops);
+    fillSelect('ff-origin', CHAT_SCOPE.buy_mandis);
+  }
+
+  function toggleFarmer(force) {
+    const f = document.getElementById('chat-farmer');
+    const open = (typeof force === 'boolean') ? force : !f.classList.contains('open');
+    f.classList.toggle('open', open);
+    document.getElementById('chat-suggestions').style.display = open ? 'none' : '';
+    if (open) document.getElementById('ff-crop').focus();
+  }
+
+  function submitFarmer(ev) {
+    if (ev) ev.preventDefault();
+    const crop = document.getElementById('ff-crop').value;
+    const origin = document.getElementById('ff-origin').value;
+    const qty = parseFloat(document.getElementById('ff-qty').value);
+    if (!crop || !origin || !(qty > 0)) { document.getElementById('ff-qty').focus(); return; }
+    toggleFarmer(false);
+    const text = fill(L('form_query'), {q: qtyText(qty), crop: localName(crop), origin: localName(origin)});
+    sendChat({text: text, form: {crop: crop, quantity_qtl: qty, origin_mandi: origin}});
   }
 
   // ══ Voice (phase 4): mic input + read-aloud. Browser-only; numbers are never changed. ══
@@ -1566,8 +1910,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path == "/chat_i18n.js":
             # Chat UI strings (en/hi/pa) from lang_data.py; the page falls back to English if this fails.
             try:
-                from lang_data import UI_STRINGS
+                from lang_data import LOCAL_NAMES, UI_STRINGS
                 js = "window.AGRIBOT_I18N = " + json.dumps(UI_STRINGS, ensure_ascii=False) + ";\n"
+                try:  # supported crops/mandis (config.py only) for the farmer-mode dropdowns
+                    from chat_scope import SUPPORTED_BUY_MANDIS, SUPPORTED_CROPS, SUPPORTED_SELL_MANDIS
+                    scope = {"crops": SUPPORTED_CROPS, "buy_mandis": SUPPORTED_BUY_MANDIS,
+                             "sell_mandis": SUPPORTED_SELL_MANDIS, "names": LOCAL_NAMES}
+                    js += "window.AGRIBOT_SCOPE = " + json.dumps(scope, ensure_ascii=False) + ";\n"
+                except Exception as e:
+                    logging.error(f"/chat_i18n.js scope error: {e}")
             except Exception as e:
                 logging.error(f"/chat_i18n.js error: {e}")
                 js = "/* chat strings unavailable */\n"
@@ -1714,11 +2065,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if lang not in ("en", "hi", "pa"):
                 lang = "en"
 
+            # Farmer-mode form (optional): {"crop", "quantity_qtl", "origin_mandi"}
+            form = body.get("form")
+            extra = {"form": form} if isinstance(form, dict) else {}
+
             # Get caller IP for rate limiting
             client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
 
             try:
-                result = run_chat(message, history, client_ip, lang=lang)
+                result = run_chat(message, history, client_ip, lang=lang, **extra)
             except Exception as e:
                 logging.error(f"/api/chat error: {e}")
                 result = {"reply": "Sorry, something went wrong. Please try again.", "tools_used": []}

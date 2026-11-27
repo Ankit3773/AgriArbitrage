@@ -1,0 +1,220 @@
+"""
+chat_cards.py
+=============
+Recommendation cards for the AgriBot chat (phase 5).
+
+A card is a small JSON object that the chat panel renders as a visual summary:
+crop, quantity, origin, best mandi, net profit per quintal, total profit for
+the quantity, distance, best day to sell and a top-3 mandi comparison.
+
+Every number in a card is copied from a tool result (chat_engine.tool_*),
+never from LLM text. The only arithmetic is total = net profit per quintal x
+the farmer's quantity, the same rule the reply text follows.
+
+Optional parts degrade gracefully:
+  * table_best_time_to_sell.csv missing     -> no "best_time" key (row hidden)
+  * table_multi_mandi_comparison.csv missing -> no "local" key (row hidden)
+  * no recommendation data at all            -> no card (the text reply still answers)
+"""
+
+import logging
+
+from chat_scope import (
+    DEFAULT_BUY_MANDI, SUPPORTED_BUY_MANDIS, SUPPORTED_CROPS, SUPPORTED_MANDIS,
+    canonical_crop, canonical_mandi, find_mandis, fmt_inr, local_name,
+)
+from lang_data import norm_lang, t, translate_advice
+
+# Tools whose result can be turned into a card.
+# calculate_profit is left out: it uses the farmer's own prices, which a recommendation card would contradict.
+CARD_TOOLS = ("get_recommendations", "get_price_forecast", "get_live_price")
+
+
+def _money(v) -> str:
+    v = float(v)
+    return fmt_inr(v, 0 if v == int(v) else 2)
+
+
+def _quantity_from(message: str, history: list | None):
+    """Quantity in quintal from the message, else from the latest earlier user turn that had one."""
+    from offline_bot import parse_quantity
+    q = parse_quantity(message or "")
+    if q:
+        return q
+    for h in reversed(history or []):
+        if h.get("role") == "user":
+            q = parse_quantity(h.get("content", ""))
+            if q:
+                return q
+    return None
+
+
+def _pick_context(tool_results: list):
+    """
+    From the tools that ran, find (crop, origin, recommendations result, focus mandi).
+    A recommendations result is reused as-is; a forecast / live price / profit call
+    for one mandi becomes a card focused on that mandi.
+    """
+    rec = None
+    crop = origin = focus = None
+    for tr in tool_results or []:
+        name, args, res = tr.get("tool"), tr.get("args") or {}, tr.get("result") or {}
+        if name not in CARD_TOOLS or not isinstance(res, dict) or "error" in res:
+            continue
+        c = canonical_crop(res.get("crop") or args.get("crop"))
+        if not c:
+            continue
+        m = canonical_mandi(args.get("mandi") or res.get("mandi"))
+        if name == "get_live_price" and not m:
+            continue  # today's price in all mandis is not a selling recommendation
+        crop = c
+        if name == "get_recommendations" and res.get("options"):
+            rec = res
+            origin = res.get("origin_mandi") or origin
+        else:
+            if m and m not in SUPPORTED_BUY_MANDIS:
+                focus = m
+            o = canonical_mandi(args.get("origin_mandi"), SUPPORTED_BUY_MANDIS)
+            if o:
+                origin = o
+    if rec and rec.get("crop") != crop:
+        rec = None  # the last tool was about another crop
+    return crop, origin, rec, focus
+
+
+def _option_row(o: dict, lang: str, qty) -> dict:
+    row = {
+        "mandi": o["sell_at"],
+        "label": local_name(o["sell_at"], lang),
+        "forecast_price": o["forecast_price_rs_qtl"],
+        "forecast_price_inr": _money(o["forecast_price_rs_qtl"]),
+        "buy_price": o["buy_price_rs_qtl"],
+        "buy_price_inr": _money(o["buy_price_rs_qtl"]),
+        "distance_km": o["distance_km"],
+        "days_held": o["days_held"],
+        "net_profit_per_qtl": o["net_profit_per_qtl"],
+        "net_profit_per_qtl_inr": _money(o["net_profit_per_qtl"]),
+    }
+    if qty:
+        total = round(float(o["net_profit_per_qtl"]) * qty, 2)
+        row["total_profit"] = total
+        row["total_profit_inr"] = _money(total)
+    return row
+
+
+def _summary(card: dict, lang: str) -> str:
+    """One-line spoken summary for the 🔊 Suno button (numbers copied from the card)."""
+    def pw(v):
+        return t(lang, "profit" if v >= 0 else "loss")
+
+    best = card["best"]
+    focus = card.get("focus")
+    b = focus or best  # "aur Delhi mein?" -> speak about Delhi first
+    if focus:
+        line = t(lang, "card_summary_pick", crop=card["crop_label"], mandi=focus["label"],
+                 pword=pw(focus["net_profit_per_qtl"]), profit=_money(abs(focus["net_profit_per_qtl"])))
+    else:
+        line = t(lang, "card_summary", crop=card["crop_label"], mandi=best["label"],
+                 pword=pw(best["net_profit_per_qtl"]), profit=_money(abs(best["net_profit_per_qtl"])))
+    if card.get("quantity_qtl") and "total_profit" in b:
+        line += " " + t(lang, "card_summary_total", qty=t(lang, "qty", q=f"{card['quantity_qtl']:g}"),
+                        pword=pw(b["total_profit"]), amt=_money(abs(b["total_profit"])))
+    if focus:
+        line += " " + t(lang, "card_summary_best", mandi=best["label"], pword=pw(best["net_profit_per_qtl"]),
+                        profit=_money(abs(best["net_profit_per_qtl"])))
+    bt = card.get("best_time")
+    if bt and bt.get("advice_label"):
+        line += " " + t(lang, "card_summary_time", advice=bt["advice_label"])
+    return line
+
+
+def build_card(tool_results: list, message: str = "", history: list | None = None,
+               lang: str = "en", data_source: str = "unknown", form: dict | None = None):
+    """
+    Build a recommendation card from the tools that ran, or None if no card fits.
+
+    form : optional {"crop", "quantity_qtl", "origin_mandi"} from farmer mode; it supplies
+           the quantity and guarantees a card even if no tool ran yet.
+    """
+    from chat_engine import tool_get_mandi_comparison, tool_get_recommendations
+
+    lang = norm_lang(lang)
+    try:
+        crop, origin, rec, focus = _pick_context(tool_results)
+        if form and not crop:
+            crop = canonical_crop(form.get("crop"))
+            origin = canonical_mandi(form.get("origin_mandi"), SUPPORTED_BUY_MANDIS) or origin
+        if not crop or crop not in SUPPORTED_CROPS:
+            return None
+        origin = origin if origin in SUPPORTED_BUY_MANDIS else DEFAULT_BUY_MANDI
+        if not focus:  # "aur Delhi mein?": the sell mandi the farmer named
+            focus = next((m for m in find_mandis(message or "") if m not in SUPPORTED_BUY_MANDIS), None)
+        if rec is None:
+            rec = tool_get_recommendations(crop, origin)
+        if not isinstance(rec, dict) or "error" in rec or not rec.get("options"):
+            return None
+
+        qty = None
+        if form and form.get("quantity_qtl"):
+            qty = float(form["quantity_qtl"])
+        if not qty:
+            qty = _quantity_from(message, history)
+
+        origin = rec.get("origin_mandi") or origin
+        opts = sorted(rec["options"], key=lambda o: o["net_profit_per_qtl"], reverse=True)
+        opts = [o for o in opts if o.get("sell_at") in SUPPORTED_MANDIS]
+        if not opts:
+            return None
+        top3 = [_option_row(o, lang, qty) for o in opts[:3]]
+        best = top3[0]
+        for i, r in enumerate(top3):
+            r["is_best"] = i == 0
+            r["is_focus"] = r["mandi"] == focus
+
+        card = {
+            "type": "recommendation",
+            "crop": crop,
+            "crop_label": local_name(crop, lang),
+            "quantity_qtl": qty,
+            "origin": origin,
+            "origin_label": local_name(origin, lang),
+            "best": best,
+            "comparison": top3,
+            "data_source": data_source,
+            "lang": lang,
+        }
+        if focus and focus != best["mandi"]:
+            f = next((r for r in top3 if r["mandi"] == focus), None)
+            if f is None:
+                o = next((o for o in opts if o["sell_at"] == focus), None)
+                f = _option_row(o, lang, qty) if o else None
+            if f:
+                card["focus"] = f
+
+        bt = rec.get("best_time_to_sell")
+        if bt and bt.get("advice"):
+            card["best_time"] = {
+                "advice": bt["advice"],
+                "advice_label": translate_advice(bt["advice"], lang),
+                "date": bt.get("best_sell_date") or "",
+                "mandi": bt.get("best_sell_mandi") or "",
+                "mandi_label": local_name(bt.get("best_sell_mandi") or "", lang),
+            }
+
+        local = tool_get_mandi_comparison(crop, origin)
+        if isinstance(local, dict) and "error" not in local and local.get("current_price_rs_qtl") is not None:
+            card["local"] = {
+                "mandi": origin,
+                "label": local_name(origin, lang),
+                "current_price": local["current_price_rs_qtl"],
+                "current_price_inr": _money(local["current_price_rs_qtl"]),
+            }
+            if local.get("forecast_price_rs_qtl") is not None:
+                card["local"]["forecast_price"] = local["forecast_price_rs_qtl"]
+                card["local"]["forecast_price_inr"] = _money(local["forecast_price_rs_qtl"])
+
+        card["summary"] = _summary(card, lang)
+        return card
+    except Exception as e:  # a card is a bonus: never let it break the reply
+        logging.exception(f"build_card failed: {e}")
+        return None

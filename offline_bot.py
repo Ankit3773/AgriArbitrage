@@ -60,15 +60,19 @@ def _is_live_price(t: str) -> bool:
     return any(_has(t, w) for w in _TODAY_WORDS) and any(_has(t, w) for w in _PRICE_WORDS)
 
 
-def detect_intent(text: str) -> str:
+def detect_intent(text: str, explicit: bool = False):
+    """
+    Intent of a message. With explicit=True returns (intent, matched): matched is False
+    when no keyword was found and "where_to_sell" is only the default (e.g. "aur Delhi mein?").
+    """
     t = normalize_text(text)
     for intent, words in _INTENTS:
         # "today's price" beats the generic price forecast; profit/timing/accuracy questions stay as they are.
         if intent == "forecast" and _is_live_price(t):
-            return "live_price"
+            return ("live_price", True) if explicit else "live_price"
         if any(_has(t, w) for w in words):
-            return intent
-    return "where_to_sell"
+            return (intent, True) if explicit else intent
+    return ("where_to_sell", False) if explicit else "where_to_sell"
 
 
 def parse_quantity(text: str):
@@ -98,30 +102,55 @@ def parse_prices(text: str) -> list:
     return out
 
 
-def parse(message: str, history: list | None = None, lang: str = "en") -> dict:
-    """Extract crop, quantity, origin/sell mandi and intent from a message."""
+def _from_history(history, fn):
+    """Latest non-empty fn(user text) from earlier user turns, or None."""
+    for h in reversed(history or []):
+        if h.get("role") == "user":
+            v = fn(h.get("content", ""))
+            if v:
+                return v
+    return None
+
+
+def parse(message: str, history: list | None = None, lang: str = "en", override: dict | None = None) -> dict:
+    """
+    Extract crop, quantity, origin/sell mandi and intent from a message.
+
+    Follow-ups ("aur Delhi mein?", "and from Ludhiana?") reuse the crop, origin mandi and
+    quantity of earlier user turns. `override` (farmer-mode form) wins over parsing.
+    """
     crops = find_crops(message)
     mandis = find_mandis(message)
-    # Follow-ups like "and in Delhi?" reuse the crop from earlier user turns.
     if not crops and history:
-        for h in reversed(history):
-            if h.get("role") == "user":
-                crops = find_crops(h.get("content", ""))
-                if crops:
-                    break
+        crops = _from_history(history, find_crops) or []
     origin = next((m for m in mandis if m in SUPPORTED_BUY_MANDIS), None)
+    if origin is None and history:
+        origin = _from_history(
+            history, lambda txt: next((m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS), None))
     sell = next((m for m in mandis if m in SUPPORTED_SELL_MANDIS), None)
-    return {
+    qty = parse_quantity(message)
+    if qty is None and history:
+        qty = _from_history(history, parse_quantity)
+    intent, matched = detect_intent(message, explicit=True)
+    if not matched and sell:
+        intent = "mandi_profit"  # "aur Delhi mein?": numbers for that one mandi
+    p = {
         "crop": crops[0] if crops else None,
-        "quantity_qtl": parse_quantity(message),
+        "quantity_qtl": qty,
         "origin_mandi": origin,
         "origin_assumed": origin is None,
         "sell_mandi": sell,
         "mandi": mandis[0] if mandis else None,
-        "intent": detect_intent(message),
+        "intent": intent,
         "prices": parse_prices(message),
         "lang": norm_lang(lang),
     }
+    if override:
+        p.update({k: v for k, v in override.items() if k in ("crop", "origin_mandi", "quantity_qtl") and v})
+        p["origin_assumed"] = not p["origin_mandi"]
+        p["sell_mandi"] = None
+        p["intent"] = "where_to_sell"
+    return p
 
 
 # ── Formatting helpers ───────────────────────────────────────────────────────
@@ -395,6 +424,7 @@ def _live_price(p, tools, results):
 
 _HANDLERS = {
     "live_price": _live_price,
+    "mandi_profit": _profit_for_mandi,
     "where_to_sell": _where_to_sell,
     "best_time": _best_time,
     "forecast": _forecast,
@@ -403,19 +433,20 @@ _HANDLERS = {
 }
 
 
-def answer(message: str, history: list | None = None, lang: str = "en") -> dict:
+def answer(message: str, history: list | None = None, lang: str = "en", override: dict | None = None) -> dict:
     """
     Answer a farmer's message without any LLM, in `lang` ('en' | 'hi' | 'pa').
+    `override` = farmer-mode form values {"crop", "origin_mandi", "quantity_qtl"}.
 
     Returns {"reply", "tools_used", "tool_results", "parsed"}.
     """
     lang = norm_lang(lang)
     tools, results = [], []
-    scoped = scope_check(message, lang)
+    scoped = None if override else scope_check(message, lang)
     if scoped:
         return {"reply": scoped, "tools_used": [], "tool_results": [], "parsed": {}}
 
-    p = parse(message, history, lang)
+    p = parse(message, history, lang, override)
     if p["intent"] == "model_info":
         reply = _model_info(p, tools, results)
     elif not p["crop"]:
