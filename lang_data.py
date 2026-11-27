@@ -99,6 +99,14 @@ LANG_NAMES = {
     "pa": "Punjabi (Gurmukhi script)",
 }
 
+# ── Read-aloud: unit words to expand before speaking (numbers are never touched) ─
+# Longest first. Applied to every reply in the browser before speechSynthesis.
+TTS_REPLACE = [
+    ["/qtl", " per quintal"], ["qtl", "quintal"],
+    ["/क्विंटल", " प्रति क्विंटल"], ["किमी", "किलोमीटर"],
+    ["/ਕੁਇੰਟਲ", " ਪ੍ਰਤੀ ਕੁਇੰਟਲ"], ["ਕਿ.ਮੀ.", "ਕਿਲੋਮੀਟਰ"],
+]
+
 # ── Chat UI strings (served to the browser as /chat_i18n.js) ────────────────
 UI_STRINGS = {
     "en": {
@@ -121,6 +129,23 @@ UI_STRINGS = {
         "fab_title": "Ask AgriBot",
         "send_title": "Send",
         "close_title": "Close",
+        # Voice (phase 4)
+        "mic_title": "Speak your question",
+        "mic_stop_title": "Stop listening",
+        "listening": "🎙️ Listening… tap the mic again to stop",
+        "listening_placeholder": "Listening…",
+        "voice_unsupported": "🎤 Voice input needs Google Chrome. Use Chrome for voice.",
+        "err_mic_denied": "🎤 Microphone permission is blocked. Allow the mic from the browser address bar and try again.",
+        "err_no_mic": "🎤 No microphone found. Please connect a mic and try again.",
+        "err_no_speech": "🎤 I did not hear anything. Tap the mic and speak again.",
+        "err_voice_network": "🎤 Voice input needs internet. Check the connection or type your question.",
+        "err_voice_generic": "🎤 Voice input stopped. Please try again or type your question.",
+        "tts_on_title": "Read replies aloud: ON (tap to turn off)",
+        "tts_off_title": "Read replies aloud: OFF (tap to turn on)",
+        "replay_title": "Read this reply aloud",
+        "stop_speaking_title": "Stop reading",
+        "pa_voice_note": "ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.",
+        "tts_replace": TTS_REPLACE,
         "tools": {
             "get_recommendations": "mandi recommendations",
             "calculate_profit": "profit calculator",
@@ -149,6 +174,23 @@ UI_STRINGS = {
         "fab_title": "एग्रीबॉट से पूछें",
         "send_title": "भेजें",
         "close_title": "बंद करें",
+        # Voice (phase 4)
+        "mic_title": "बोलकर पूछिए",
+        "mic_stop_title": "सुनना बंद करें",
+        "listening": "🎙️ सुन रहा हूँ… रोकने के लिए माइक दोबारा दबाएँ",
+        "listening_placeholder": "सुन रहा हूँ…",
+        "voice_unsupported": "🎤 बोलकर पूछने के लिए Google Chrome इस्तेमाल करें।",
+        "err_mic_denied": "🎤 माइक की अनुमति नहीं मिली। ब्राउज़र के एड्रेस बार से माइक की अनुमति दें और फिर कोशिश करें।",
+        "err_no_mic": "🎤 कोई माइक नहीं मिला। माइक लगाकर फिर कोशिश करें।",
+        "err_no_speech": "🎤 कुछ सुनाई नहीं दिया। माइक दबाकर फिर से बोलिए।",
+        "err_voice_network": "🎤 बोलकर पूछने के लिए इंटरनेट चाहिए। कनेक्शन देखें या सवाल टाइप करें।",
+        "err_voice_generic": "🎤 आवाज़ पहचान रुक गई। फिर कोशिश करें या सवाल टाइप करें।",
+        "tts_on_title": "जवाब पढ़कर सुनाना: चालू (बंद करने के लिए दबाएँ)",
+        "tts_off_title": "जवाब पढ़कर सुनाना: बंद (चालू करने के लिए दबाएँ)",
+        "replay_title": "यह जवाब फिर से सुनें",
+        "stop_speaking_title": "पढ़ना बंद करें",
+        "pa_voice_note": "ℹ️ इस डिवाइस पर पंजाबी आवाज़ नहीं है, इसलिए पंजाबी जवाब हिंदी आवाज़ में पढ़े जाएंगे।",
+        "tts_replace": TTS_REPLACE,
         "tools": {
             "get_recommendations": "मंडी सुझाव",
             "calculate_profit": "मुनाफ़े का हिसाब",
@@ -177,6 +219,23 @@ UI_STRINGS = {
         "fab_title": "ਐਗਰੀਬੋਟ ਨੂੰ ਪੁੱਛੋ",
         "send_title": "ਭੇਜੋ",
         "close_title": "ਬੰਦ ਕਰੋ",
+        # Voice (phase 4)
+        "mic_title": "ਬੋਲ ਕੇ ਪੁੱਛੋ",
+        "mic_stop_title": "ਸੁਣਨਾ ਬੰਦ ਕਰੋ",
+        "listening": "🎙️ ਸੁਣ ਰਿਹਾ ਹਾਂ… ਰੋਕਣ ਲਈ ਮਾਈਕ ਦੁਬਾਰਾ ਦਬਾਓ",
+        "listening_placeholder": "ਸੁਣ ਰਿਹਾ ਹਾਂ…",
+        "voice_unsupported": "🎤 ਬੋਲ ਕੇ ਪੁੱਛਣ ਲਈ Google Chrome ਵਰਤੋ।",
+        "err_mic_denied": "🎤 ਮਾਈਕ ਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ ਮਿਲੀ। ਬ੍ਰਾਊਜ਼ਰ ਦੀ ਐਡਰੈੱਸ ਬਾਰ ਤੋਂ ਮਾਈਕ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ ਅਤੇ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+        "err_no_mic": "🎤 ਕੋਈ ਮਾਈਕ ਨਹੀਂ ਮਿਲਿਆ। ਮਾਈਕ ਲਗਾ ਕੇ ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+        "err_no_speech": "🎤 ਕੁਝ ਸੁਣਾਈ ਨਹੀਂ ਦਿੱਤਾ। ਮਾਈਕ ਦਬਾ ਕੇ ਫਿਰ ਬੋਲੋ।",
+        "err_voice_network": "🎤 ਬੋਲ ਕੇ ਪੁੱਛਣ ਲਈ ਇੰਟਰਨੈੱਟ ਚਾਹੀਦਾ ਹੈ। ਕੁਨੈਕਸ਼ਨ ਵੇਖੋ ਜਾਂ ਸਵਾਲ ਟਾਈਪ ਕਰੋ।",
+        "err_voice_generic": "🎤 ਆਵਾਜ਼ ਪਛਾਣ ਰੁਕ ਗਈ। ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ ਜਾਂ ਸਵਾਲ ਟਾਈਪ ਕਰੋ।",
+        "tts_on_title": "ਜਵਾਬ ਪੜ੍ਹ ਕੇ ਸੁਣਾਉਣਾ: ਚਾਲੂ (ਬੰਦ ਕਰਨ ਲਈ ਦਬਾਓ)",
+        "tts_off_title": "ਜਵਾਬ ਪੜ੍ਹ ਕੇ ਸੁਣਾਉਣਾ: ਬੰਦ (ਚਾਲੂ ਕਰਨ ਲਈ ਦਬਾਓ)",
+        "replay_title": "ਇਹ ਜਵਾਬ ਫਿਰ ਸੁਣੋ",
+        "stop_speaking_title": "ਪੜ੍ਹਨਾ ਬੰਦ ਕਰੋ",
+        "pa_voice_note": "ℹ️ ਇਸ ਡਿਵਾਈਸ ਤੇ ਪੰਜਾਬੀ ਆਵਾਜ਼ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਪੰਜਾਬੀ ਜਵਾਬ ਹਿੰਦੀ ਆਵਾਜ਼ ਵਿੱਚ ਪੜ੍ਹੇ ਜਾਣਗੇ।",
+        "tts_replace": TTS_REPLACE,
         "tools": {
             "get_recommendations": "ਮੰਡੀ ਸੁਝਾਅ",
             "calculate_profit": "ਮੁਨਾਫ਼ੇ ਦਾ ਹਿਸਾਬ",

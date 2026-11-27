@@ -864,6 +864,43 @@ def page_html():
     #chat-send:hover { background: var(--green); }
     #chat-send:disabled { opacity: .4; cursor: not-allowed; }
     #chat-char-count { font-size: 10px; color: var(--muted); padding: 0 4px 6px; text-align: right; }
+
+    /* ── Voice (phase 4): mic, read-aloud toggle, replay ───────────────────── */
+    #chat-tts {
+      background: rgba(255,255,255,.18); border: none; color: white;
+      border-radius: 8px; padding: 4px 8px; cursor: pointer; font-size: 15px;
+    }
+    #chat-tts.off { opacity: .55; }
+    #chat-mic {
+      background: var(--bg); color: var(--green); border: 1px solid var(--border);
+      border-radius: 10px; padding: 0 11px; font-size: 18px; cursor: pointer; flex-shrink: 0;
+    }
+    #chat-mic:hover { border-color: var(--green2); }
+    #chat-mic:disabled { opacity: .4; cursor: not-allowed; }
+    #chat-mic.listening {
+      background: #e53935; color: white; border-color: #e53935;
+      animation: micPulse 1.2s ease-in-out infinite;
+    }
+    @keyframes micPulse {
+      0%   { box-shadow: 0 0 0 0 rgba(229,57,53,.55); }
+      70%  { box-shadow: 0 0 0 10px rgba(229,57,53,0); }
+      100% { box-shadow: 0 0 0 0 rgba(229,57,53,0); }
+    }
+    #chat-voice-status {
+      display: none; font-size: 11.5px; line-height: 1.4; color: var(--muted);
+      padding: 6px 12px 0; border-top: 1px solid var(--border);
+    }
+    #chat-voice-status.show { display: block; }
+    #chat-voice-status.error { color: #e53935; }
+    #chat-voice-status.listening { color: #e53935; font-weight: 600; }
+    .replay-btn {
+      background: none; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 12px; padding: 0 8px; font-size: 12px; line-height: 20px;
+      cursor: pointer; margin: 0 4px;
+    }
+    .replay-btn:hover { color: var(--green); border-color: var(--green2); }
+    .replay-btn.speaking { color: white; background: var(--green2); border-color: var(--green2); }
+    .no-tts #chat-tts, .no-tts .replay-btn { display: none; }
   </style>
 
   <!-- Floating button -->
@@ -885,6 +922,7 @@ def page_html():
           <option value="hi">हिन्दी</option>
           <option value="pa">ਪੰਜਾਬੀ</option>
         </select>
+        <button id="chat-tts" onclick="toggleTts()" title="Read replies aloud" aria-label="Read replies aloud" aria-pressed="true">🔊</button>
         <button id="chat-close" onclick="toggleChat()" title="Close" aria-label="Close">✕</button>
       </div>
     </div>
@@ -893,10 +931,12 @@ def page_html():
 
     <div id="chat-messages"></div>
     <div id="chat-char-count">0 / 500</div>
+    <div id="chat-voice-status" role="status" aria-live="polite"></div>
 
     <div id="chat-input-row">
       <textarea id="chat-input" rows="1" placeholder="Ask about crops, prices, profits…"
         maxlength="500" onkeydown="chatKeyDown(event)" oninput="updateCharCount()"></textarea>
+      <button id="chat-mic" onclick="toggleMic()" title="Speak your question" aria-label="Speak your question" style="display:none">🎤</button>
       <button id="chat-send" onclick="sendChat()" title="Send" aria-label="Send">➤</button>
     </div>
   </div>
@@ -916,7 +956,20 @@ def page_html():
                   'How reliable are your predictions?'],
     based_on: '📊 Based on: ', no_response: 'Sorry, I could not get a response.',
     network_error: '⚠️ Network error. Please check the server is running.',
-    fab_title: 'Ask AgriBot', send_title: 'Send', close_title: 'Close', tools: {}
+    fab_title: 'Ask AgriBot', send_title: 'Send', close_title: 'Close', tools: {},
+    mic_title: 'Speak your question', mic_stop_title: 'Stop listening',
+    listening: '🎙️ Listening… tap the mic again to stop', listening_placeholder: 'Listening…',
+    voice_unsupported: '🎤 Voice input needs Google Chrome. Use Chrome for voice.',
+    err_mic_denied: '🎤 Microphone permission is blocked. Allow the mic from the browser address bar and try again.',
+    err_no_mic: '🎤 No microphone found. Please connect a mic and try again.',
+    err_no_speech: '🎤 I did not hear anything. Tap the mic and speak again.',
+    err_voice_network: '🎤 Voice input needs internet. Check the connection or type your question.',
+    err_voice_generic: '🎤 Voice input stopped. Please try again or type your question.',
+    tts_on_title: 'Read replies aloud: ON (tap to turn off)',
+    tts_off_title: 'Read replies aloud: OFF (tap to turn on)',
+    replay_title: 'Read this reply aloud', stop_speaking_title: 'Stop reading',
+    pa_voice_note: 'ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.',
+    tts_replace: [['/qtl', ' per quintal'], ['qtl', 'quintal']]
   }};
   const CHAT_LANG_KEY = 'agribot_lang';
   let chatLang = 'en';
@@ -966,6 +1019,7 @@ def page_html():
     document.querySelectorAll('#chat-messages .tools-line').forEach(el => {
       try { el.textContent = toolsText(JSON.parse(el.dataset.tools || '[]')); } catch (e) {}
     });
+    voiceApplyLang();
     // If only the welcome message is showing, swap it for the new language.
     const msgs = document.querySelectorAll('#chat-messages .msg');
     if (msgs.length === 1 && msgs[0].dataset.welcome === '1') {
@@ -995,6 +1049,7 @@ def page_html():
     const badge = document.getElementById('chat-badge');
     if (badge) badge.style.display = 'none';
     document.getElementById('chat-fab').textContent = chatOpen ? '✕' : '🌾';
+    if (!chatOpen) { stopSpeaking(); stopMic(true); }
     if (chatOpen && chatHistory.length === 0) {
       appendMsg('assistant', L('welcome'), [], true);
     }
@@ -1035,6 +1090,21 @@ def page_html():
       .replace(/\n/g,'<br>');
     wrap.appendChild(bubble);
 
+    if (role === 'assistant') {
+      // 🔊 replay: reads this reply again in the language its text is written in.
+      wrap._speakText = text;
+      wrap._speakLang = detectTextLang(text);
+      const rb = document.createElement('button');
+      rb.className = 'replay-btn';
+      rb.textContent = '🔊';
+      rb.title = L('replay_title'); rb.setAttribute('aria-label', L('replay_title'));
+      rb.onclick = () => {
+        if (speakingBtn === rb) { stopSpeaking(); return; }
+        speakText(wrap._speakText, wrap._speakLang, rb);
+      };
+      wrap.appendChild(rb);
+    }
+
     if (toolsUsed && toolsUsed.length) {
       const tl = document.createElement('div');
       tl.className = 'tools-line';
@@ -1045,6 +1115,7 @@ def page_html():
     box.appendChild(wrap);
     box.scrollTop = box.scrollHeight;
     chatHistory.push({role, content: text});
+    return wrap;
   }
 
   // ── Typing indicator ─────────────────────────────────────────────────────────
@@ -1074,11 +1145,14 @@ def page_html():
     // Open panel if closed (e.g. triggered by suggestion)
     if (!chatOpen) toggleChat();
 
+    stopSpeaking();
+    if (micOn) stopMic(true);
     input.value = '';
     updateCharCount();
     appendMsg('user', msg, []);
     chatBusy = true;
     document.getElementById('chat-send').disabled = true;
+    document.getElementById('chat-mic').disabled = true;
     showTyping();
 
     try {
@@ -1093,17 +1167,326 @@ def page_html():
       });
       const data = await res.json();
       hideTyping();
-      appendMsg('assistant', data.reply || L('no_response'), data.tools_used || []);
+      readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || []));
     } catch (err) {
       hideTyping();
-      appendMsg('assistant', L('network_error'), []);
+      readAloud(appendMsg('assistant', L('network_error'), []));
     } finally {
       chatBusy = false;
       document.getElementById('chat-send').disabled = false;
+      document.getElementById('chat-mic').disabled = false;
       input.focus();
     }
   }
 
+  // ══ Voice (phase 4): mic input + read-aloud. Browser-only; numbers are never changed. ══
+  const VOICE_LANG = {en: 'en-IN', hi: 'hi-IN', pa: 'pa-IN'};
+  const TTS_KEY = 'agribot_tts';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const TTS_OK = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
+  // Built with new RegExp so an old browser without \p{...} support cannot break the whole script.
+  let EMOJI_RE = null, WORDY_RE = null;
+  try { EMOJI_RE = new RegExp('\\p{Extended_Pictographic}', 'gu'); } catch (e) { /* old browser */ }
+  try { WORDY_RE = new RegExp('[\\p{L}\\p{N}]', 'u'); } catch (e) { /* old browser */ }
+
+  // ── Status line under the messages (listening / errors / notes / "use Chrome") ──
+  let voiceStatusTimer = null;
+  function showVoiceStatus(text, kind, ms) {
+    const el = document.getElementById('chat-voice-status');
+    clearTimeout(voiceStatusTimer);
+    el.className = text ? ('show ' + (kind || '')) : '';
+    el.textContent = text || '';
+    if (text && ms) voiceStatusTimer = setTimeout(restoreVoiceStatus, ms);
+  }
+  // Resting state: the one-line "Use Chrome" hint if voice input is unsupported, else nothing.
+  function restoreVoiceStatus() {
+    showVoiceStatus(SR ? '' : L('voice_unsupported'), '');
+  }
+
+  // Which language is a reply written in? (script-based, falls back to English)
+  function detectTextLang(text) {
+    const t = String(text || '');
+    if (/[\u0A00-\u0A7F]/.test(t)) return 'pa';
+    if (/[\u0900-\u097F]/.test(t)) return 'hi';
+    return 'en';
+  }
+
+  // ── Mic input (SpeechRecognition) ──────────────────────────────────────────
+  let recog = null, micOn = false, micSent = false, micBase = '';
+
+  function setMicUi(on) {
+    const b = document.getElementById('chat-mic');
+    b.classList.toggle('listening', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = L(on ? 'mic_stop_title' : 'mic_title');
+    b.setAttribute('aria-label', b.title);
+    document.getElementById('chat-input').placeholder = on ? L('listening_placeholder') : L('placeholder');
+    if (on) showVoiceStatus(L('listening'), 'listening');
+  }
+
+  function endMic(r, keepStatus) {
+    if (recog !== r) return;          // an older session ending late: ignore
+    recog = null; micOn = false;
+    setMicUi(false);
+    if (!keepStatus) restoreVoiceStatus();
+  }
+
+  function toggleMic() { if (micOn) stopMic(false); else startMic(); }
+
+  function startMic() {
+    if (!SR || micOn || chatBusy) return;
+    stopSpeaking();                    // never listen while the bot is talking
+    let r;
+    try { r = new SR(); } catch (e) { showVoiceStatus(L('err_voice_generic'), 'error', 8000); return; }
+    r.lang = VOICE_LANG[chatLang] || 'en-IN';
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    const input = document.getElementById('chat-input');
+    micBase = input.value.trim();
+    if (micBase) micBase += ' ';
+    micSent = false;
+
+    r.onresult = (ev) => {
+      if (recog !== r) return;
+      let fin = '', interim = '';
+      for (let i = 0; i < ev.results.length; i++) {
+        const t = ev.results[i][0] ? ev.results[i][0].transcript : '';
+        if (ev.results[i].isFinal) fin += t; else interim += t;
+      }
+      input.value = (micBase + fin + interim).slice(0, 500);   // live interim transcript
+      updateCharCount();
+      if (fin.trim() && !micSent) {    // final result: auto-send once
+        micSent = true;
+        endMic(r);
+        sendChat();
+      }
+    };
+    r.onerror = (ev) => {
+      if (recog !== r) return;
+      const map = {
+        'not-allowed': 'err_mic_denied', 'service-not-allowed': 'err_mic_denied',
+        'audio-capture': 'err_no_mic', 'no-speech': 'err_no_speech', 'network': 'err_voice_network'
+      };
+      if (ev.error === 'aborted') { endMic(r); return; }
+      showVoiceStatus(L(map[ev.error] || 'err_voice_generic'), 'error', 8000);
+      endMic(r, true);
+    };
+    r.onend = () => endMic(r);
+
+    recog = r; micOn = true;
+    setMicUi(true);
+    try { r.start(); }
+    catch (e) { endMic(r, true); showVoiceStatus(L('err_voice_generic'), 'error', 8000); }
+  }
+
+  // abort=true drops what was heard (panel closed, language changed, typed send);
+  // abort=false (tap mic again) lets Chrome deliver the final result, which auto-sends.
+  function stopMic(abort) {
+    const r = recog;
+    if (!r) return;
+    try { if (abort) r.abort(); else r.stop(); } catch (e) { /* already stopped */ }
+    if (abort) endMic(r);
+  }
+
+  // ── Read-aloud (speechSynthesis) ───────────────────────────────────────────
+  let ttsOn = true;
+  try { if (localStorage.getItem(TTS_KEY) === '0') ttsOn = false; } catch (e) { /* keep default */ }
+  let ttsVoices = [];
+  let paNoteShown = false;
+  let speakGen = 0, speakQueue = [], currentUtt = null, speakingBtn = null;
+
+  function loadVoices() {
+    try { ttsVoices = window.speechSynthesis.getVoices() || []; } catch (e) { ttsVoices = []; }
+  }
+
+  // Best voice for a BCP-47 code: exact (hi-IN) > same language (hi-*), Google voices preferred.
+  function findVoice(code) {
+    if (!ttsVoices.length) loadVoices();
+    const want = code.toLowerCase(), base = want.split('-')[0];
+    let best = null, bestScore = 0;
+    ttsVoices.forEach(v => {
+      const l = String(v.lang || '').replace('_', '-').toLowerCase();
+      let sc = (l === want) ? 4 : (l.split('-')[0] === base ? 2 : 0);
+      if (!sc) return;
+      if (/google/i.test(v.name || '')) sc += 1;
+      if (sc > bestScore) { best = v; bestScore = sc; }
+    });
+    return best;
+  }
+
+  function voiceFor(lang) {
+    if (lang === 'pa') {
+      const pv = findVoice('pa-IN');
+      if (pv) return {voice: pv, lang: 'pa-IN', translit: false, fallback: false};
+      // No Punjabi voice: read with a Hindi voice (Gurmukhi converted to Devanagari first).
+      return {voice: findVoice('hi-IN'), lang: 'hi-IN', translit: true, fallback: true};
+    }
+    const code = VOICE_LANG[lang] || 'en-IN';
+    return {voice: findVoice(code), lang: code, translit: false, fallback: false};
+  }
+
+  // Gurmukhi -> Devanagari (parallel Unicode blocks, U+0A00 -> U+0900), so a Hindi voice
+  // can read Punjabi. Digits 0-9 used in replies are ASCII and pass through unchanged.
+  function gurmukhiToDevanagari(s) {
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x0A00 || c > 0x0A7F) { out += s[i]; continue; }
+      if (c === 0x0A70) { out += '\u0902'; continue; }               // tippi -> anusvara
+      if (c === 0x0A71) {                                             // addak -> double next consonant
+        const n = s.charCodeAt(i + 1);
+        if (n >= 0x0A15 && n <= 0x0A39) out += String.fromCharCode(n - 0x100) + '\u094D';
+        continue;
+      }
+      if (c === 0x0A72) { out += '\u0907'; continue; }               // iri base
+      if (c === 0x0A73) { out += '\u0909'; continue; }               // ura base
+      if (c >= 0x0A74) continue;                                      // ek onkar, yakash
+      out += String.fromCharCode(c - 0x100);
+    }
+    return out.replace(/\u0938\u093C/g, '\u0936');   // s + nukta -> sha
+  }
+
+  // Strip markdown, links and emoji; expand unit abbreviations. Never touches digits.
+  function cleanForSpeech(text) {
+    let t = String(text || '');
+    t = t.replace(/https?:\/\/\S+/g, ' ');
+    t = t.replace(/\*\*|__|`+/g, '');
+    t = t.replace(/^\s*#+\s*/gm, '');
+    t = t.replace(/^\s*[-*•]\s+/gm, '');
+    t = t.replace(/[*_~|>#]/g, ' ');
+    if (EMOJI_RE) t = t.replace(EMOJI_RE, '');
+    t = t.replace(/[\uFE0F\u200D\u20E3]/g, '');
+    (L('tts_replace') || []).forEach(pair => { t = t.split(pair[0]).join(pair[1]); });
+    return t.replace(/[ \t]+/g, ' ');
+  }
+
+  // Sentence-sized chunks (Chrome cuts off long utterances). A full stop only ends a
+  // sentence when followed by a space/end, so 1,23,456.50 is never split.
+  function splitChunks(t) {
+    const MAX = 160, out = [];
+    const push = (seg) => {
+      seg = seg.trim();
+      if (!seg || !(WORDY_RE ? WORDY_RE.test(seg) : /\w/.test(seg) || /[^\x00-\x7F]/.test(seg))) return;
+      if (seg.length <= MAX) { out.push(seg); return; }
+      let cur = '';
+      seg.split(' ').forEach(w => {
+        if (cur && (cur.length + w.length + 1 > MAX || (cur.length > 90 && /[,;:]$/.test(cur)))) {
+          out.push(cur); cur = '';
+        }
+        cur = cur ? cur + ' ' + w : w;
+      });
+      if (cur) out.push(cur);
+    };
+    let cur = '';
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (ch === '\n') { push(cur); cur = ''; continue; }
+      cur += ch;
+      if ('.!?।॥'.indexOf(ch) >= 0 && (i + 1 >= t.length || /\s/.test(t[i + 1]))) { push(cur); cur = ''; }
+    }
+    push(cur);
+    return out;
+  }
+
+  function resetSpeakingBtn() {
+    if (speakingBtn) {
+      speakingBtn.classList.remove('speaking');
+      speakingBtn.title = L('replay_title');
+      speakingBtn = null;
+    }
+  }
+
+  function stopSpeaking() {
+    speakGen++;
+    speakQueue = [];
+    currentUtt = null;
+    resetSpeakingBtn();
+    if (TTS_OK) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+  }
+
+  function speakText(text, lang, btn) {
+    if (!TTS_OK) return;
+    stopSpeaking();
+    const info = voiceFor(lang || chatLang);
+    let t = cleanForSpeech(text);
+    if (info.translit) t = gurmukhiToDevanagari(t);
+    const chunks = splitChunks(t);
+    if (!chunks.length) return;
+    if (info.fallback && !paNoteShown) {
+      paNoteShown = true;
+      showVoiceStatus(L('pa_voice_note'), '', 9000);
+    }
+    const gen = speakGen;
+    if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
+    speakQueue = chunks;
+    // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
+    setTimeout(() => speakNext(gen, info), 80);
+  }
+
+  function speakNext(gen, info) {
+    if (gen !== speakGen) return;                 // cancelled meanwhile
+    const chunk = speakQueue.shift();
+    if (chunk === undefined) { currentUtt = null; resetSpeakingBtn(); return; }
+    const u = new SpeechSynthesisUtterance(chunk);
+    u.lang = info.lang;
+    if (info.voice) u.voice = info.voice;
+    u.rate = 0.95;
+    u.onend = () => speakNext(gen, info);
+    u.onerror = () => speakNext(gen, info);       // skip a failed chunk; cancel() bumps gen
+    currentUtt = u;                               // keep a reference so Chrome fires onend
+    try {
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      window.speechSynthesis.speak(u);
+    } catch (e) { stopSpeaking(); }
+  }
+
+  // Auto read-aloud of a new bot message (only when the 🔊 toggle is on).
+  function readAloud(wrap) {
+    if (!ttsOn || !TTS_OK || !wrap || !chatOpen) return;
+    speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
+  }
+
+  function updateTtsUi() {
+    const b = document.getElementById('chat-tts');
+    b.textContent = ttsOn ? '🔊' : '🔇';
+    b.classList.toggle('off', !ttsOn);
+    b.setAttribute('aria-pressed', ttsOn ? 'true' : 'false');
+    b.title = L(ttsOn ? 'tts_on_title' : 'tts_off_title');
+    b.setAttribute('aria-label', b.title);
+  }
+
+  function toggleTts() {
+    ttsOn = !ttsOn;
+    try { localStorage.setItem(TTS_KEY, ttsOn ? '1' : '0'); } catch (e) { /* private mode */ }
+    if (!ttsOn) stopSpeaking();
+    updateTtsUi();
+  }
+
+  // Called from applyChatLang(): relabel voice controls in the new language.
+  function voiceApplyLang() {
+    if (micOn) stopMic(true);          // recognition language is fixed per session
+    stopSpeaking();
+    setMicUi(false);
+    restoreVoiceStatus();
+    updateTtsUi();
+    document.querySelectorAll('#chat-messages .replay-btn').forEach(b => {
+      b.title = L('replay_title'); b.setAttribute('aria-label', b.title);
+    });
+  }
+
+  function initVoice() {
+    if (SR) document.getElementById('chat-mic').style.display = '';
+    if (!TTS_OK) document.getElementById('chat-panel').classList.add('no-tts');
+    if (TTS_OK) {
+      loadVoices();
+      try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) { /* ignore */ }
+    }
+    // Chrome keeps talking across a reload; stop speech and mic when the page goes away.
+    window.addEventListener('pagehide', () => { stopSpeaking(); stopMic(true); });
+  }
+
+  initVoice();
   applyChatLang();
 
   // ── Auto-refresh: skip if chat is open (preserves conversation) ─────────────

@@ -62,6 +62,10 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
 - Multilingual (phase 3): all language data lives in `lang_data.py` (synonyms, local names, UI strings,
   offline templates in en/hi/pa). `run_chat(..., lang=None)` takes the picker language (optional kwarg);
   `/api/chat` reads `lang` from the body; chat UI strings are served as `/chat_i18n.js`.
+- Voice (phase 4): browser-only, in the chat `<script>` of `dashboard.py` (`toggleMic`, `speakText`,
+  `stopSpeaking`, `toggleTts`). Voice strings + `TTS_REPLACE` unit expansions live in `lang_data.py`
+  `UI_STRINGS`. Punjabi falls back to a Hindi voice via Gurmukhi→Devanagari transliteration.
+  Manual test steps: `VOICE_TEST_CHECKLIST.md`.
 
 ### dashboard.py
 - Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
@@ -105,7 +109,7 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
    provider and data source.
 3. ✅ **Multilingual:** en/hi/pa language picker; synonym map for crops/mandis/intents incl. Hinglish,
    Devanagari and Gurmukhi; Indian number format (e.g. ₹1,23,456); unsupported-scope replies in all 3 languages.
-4. **Voice:** Web Speech API mic input + `speechSynthesis` spoken replies; Hindi voice fallback for Punjabi.
+4. ✅ **Voice:** Web Speech API mic input + `speechSynthesis` spoken replies; Hindi voice fallback for Punjabi.
 5. **Cards + farmer mode:** cards built from tool JSON (numbers never from LLM text), data-source badge,
    missing-CSV rows hidden, mobile-friendly farmer mode with config.py-only dropdowns.
 6. **Tests + docs:** offline-mode tests in 3 languages, provider fallback tests, README section,
