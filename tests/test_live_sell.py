@@ -202,3 +202,18 @@ def test_farmer_mode_uses_live(live):
     # From Ludhiana, Sahnewal is local (0 km): 4500 - 0 - 90 - 15 = 4395
     assert out["card"]["best"]["net_profit_per_qtl"] == 4395.0
     assert out["card"]["best"]["total_profit_inr"] == "₹21,975"
+
+
+def test_llm_reply_gets_live_label_and_gap_note(live):
+    """An LLM reply that skips the gap and adds the demo-data line is corrected from the tool JSON."""
+    from lang_data import t
+    live(SOME)
+    res = live_sell.tool_get_live_sell_options("Onion", "Amritsar", 10)
+    llm = "Best: Sahnewal APMC (Ludhiana district), you get ₹4,363.98/qtl.\n" + t("en", "synthetic")
+    out = chat_engine._enforce_live_rules(llm, [{"tool": "get_live_sell_options", "args": {}, "result": res}], "en")
+    lines = out.splitlines()
+    assert lines[0] == f"Based on today's real Agmarknet prices ({TODAY}):"
+    assert t("en", "synthetic") not in out
+    assert "Delhi ₹1,725.19 vs ₹4,300 (-59.9%)" in out
+    # A reply without live sell options is left alone.
+    assert chat_engine._enforce_live_rules("hello", [], "en") == "hello"

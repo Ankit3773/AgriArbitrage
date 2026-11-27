@@ -191,7 +191,8 @@ def _language_rules(lang: str) -> str:
         rules.append(f"In the reply, write crop and mandi names in {name}: {names}. "
                      "In tool calls always use the English names.")
         if get_data_source() == "synthetic":
-            rules.append(f"Say the demo-data line in {name}, e.g. \"{t(lang, 'synthetic')}\"")
+            rules.append(f"When the answer uses predicted / model numbers, say the demo-data line in {name}, e.g. "
+                         f"\"{t(lang, 'synthetic')}\". Do NOT say it about live Agmarknet numbers.")
     return "\n".join(rules)
 
 

@@ -226,6 +226,13 @@ source.
   hidden.
 - Badge: **Demo data** when the pipeline ran on synthetic data, **Live Agmarknet data** when it ran on
   real data.
+- **Sell today (live):** "where should I sell" questions first use today's real Agmarknet prices
+  (`live_sell.py`): each mandi's best market (district sub-markets shown as "Sahnewal APMC (Ludhiana
+  district)"), net per quintal after transport, mandi fee and loading, total for the quantity. The card
+  badge then reads **Live Agmarknet · <date>** and lists "No price today: ...". The model's forecast is
+  shown only on a separate "Prediction (demo data)" line, and a live-vs-predicted gap above 30 % is always
+  stated. With no live price today, the chat says so and gives the prediction instead.
+  `python3 live_sell.py` prints the live-vs-predicted table for all 4 crops.
 - **🔊 Suno** reads a one-line summary of the card in the farmer's language.
 - **👨‍🌾 Farmer mode**: crop dropdown, quantity in quintal and origin mandi (supported values only,
   local names) → instant card, no LLM needed. Follow-ups such as "aur Delhi mein?" reuse the crop,
@@ -269,8 +276,9 @@ the reply wording is template-based instead of LLM-written.
 - **Synthetic vs real data:** the current `results/` were produced from **synthetic demo data**
   (`results/progress_summary.txt` says `Data source : synthetic`), so forecasts, profits and accuracy
   are demonstrations, not market advice. The chat says so in its answers and the card shows a
-  "Demo data" badge. Only the "today's price" answers from the live Agmarknet API are real prices, and
-  they are labelled separately.
+  "Demo data" badge. Only the "today's price" and "sell today" answers from the live Agmarknet API are real
+  prices, and they are labelled separately. Agmarknet often times out for a state; those mandis are
+  listed as "Agmarknet did not respond", not as "no price".
 - Only 4 crops and 7 mandis are covered, because the pipeline only has data for those.
 - LLM wording can vary between runs; the numbers cannot, because they come from the tools.
 

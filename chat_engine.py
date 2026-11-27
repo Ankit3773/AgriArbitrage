@@ -605,6 +605,9 @@ STRICT RULES:
      after transport + mandi fee + loading, and the total for the quantity (total_net_rs). Then the next 2 from
      top3 briefly, and "No price today: <mandis_without_data>". If mandis_not_reached is not empty, say
      Agmarknet did not respond for those (their price today is unknown, not zero).
+   - net_per_qtl is what the farmer GETS in hand per quintal after costs. Call it "you get" / "in hand",
+     never "profit" (there is no buy price). Write market names (display_name) exactly as returned, in Latin
+     letters; only the word "district" may be translated. Do not add the demo-data line for live numbers.
    - Then you MAY add one line from 'prediction', labelled "Prediction (demo data)" (its label field).
      Never mix live and predicted numbers in one line.
    - If big_gap_mandis is not empty: still lead with the live price and add one short line that the model
@@ -700,8 +703,11 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
 
     from chat_cards import build_card
     card = build_card(out.get("tool_results", []), message, safe_history, lang, data_source)
+    reply = out.get("reply", "")
+    if out.get("provider") in ("gemini", "groq"):
+        reply = _enforce_live_rules(reply, out.get("tool_results", []), lang)
     return {
-        "reply":        out.get("reply", ""),
+        "reply":        reply,
         "tools_used":   out.get("tools_used", []),
         "tool_results": out.get("tool_results", []),
         "provider":     out.get("provider", "offline"),
@@ -709,6 +715,40 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "data_source":  data_source,
         "card":         card,
     }
+
+
+def _enforce_live_rules(reply: str, tool_results: list, lang: str) -> str:
+    """
+    LLM replies built on live sell options: make sure they (1) carry the "Based on today's real
+    Agmarknet prices (<date>)" label, (2) never hide a live-vs-predicted gap above 30 %, and
+    (3) do not call today's real prices "demo data". All added text is a lang_data template
+    filled from the tool result.
+    """
+    try:
+        from chat_cards import _live_sell_result
+        from chat_scope import fmt_inr, local_name
+        from lang_data import t
+        res = _live_sell_result(tool_results)
+        if not res:
+            return reply
+        drop = {t(lang, "synthetic"), t(lang, "disclaimer"), t("en", "synthetic"), t("en", "disclaimer")}
+        reply = "\n".join(l for l in (reply or "").splitlines() if l.strip() not in drop).strip()
+        date = res.get("arrival_date")
+        if date and date not in reply:
+            reply = t(lang, "ls_based", date=date) + "\n" + reply
+        big = res.get("big_gap_mandis") or []
+        if big and not all(f"{abs(g['gap_pct']):g}" in reply for g in big):
+            def money(v):
+                v = float(v)
+                return fmt_inr(v, 0 if v == int(v) else 2)
+            items = ", ".join(t(lang, "ls_gap_item", mandi=local_name(g["mandi"], lang),
+                                pred=money(g["predicted_price_rs_qtl"]), live=money(g["live_price_rs_qtl"]),
+                                gap=f"{g['gap_pct']:+g}") for g in big)
+            reply += "\n" + t(lang, "ls_gap", items=items)
+        return reply + "\n" + t(lang, "ls_footer")
+    except Exception as e:  # never break the reply over a label
+        logging.warning(f"live rule check skipped: {e}")
+        return reply
 
 
 def _prefetch_live(message: str, history: list) -> None:

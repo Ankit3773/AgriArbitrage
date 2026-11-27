@@ -70,6 +70,10 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   goes in as `run_chat(..., form={crop, quantity_qtl, origin_mandi})` (offline bot, no LLM).
   `tool_get_mandi_comparison` feeds the card's local-price row and is not in `TOOL_DEFS`.
 - Tests (phase 6): `python3 -m pytest` (pytest.ini -> `tests/`, fixture CSVs, no network).
+- Live sell today: `live_sell.tool_get_live_sell_options(crop, origin_mandi, quantity_qtl)` (re-exported in
+  chat_engine, first in `TOOL_DEFS`). Net = live modal − transport − 2% fee − loading (profit_calculator,
+  days_held=0, no shrinkage). Offline where-to-sell and farmer mode use it first; card type `live_sell`.
+  `python3 live_sell.py` prints live vs predicted for all crops. Agmarknet times out often per state.
 
 ### dashboard.py
 - Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
