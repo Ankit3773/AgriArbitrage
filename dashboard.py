@@ -903,7 +903,9 @@ def page_html():
     .no-tts #chat-tts, .no-tts .replay-btn, .no-tts .ac-suno { display: none; }
 
     /* ── Cards + farmer mode (phase 5) ────────────────────────────────────── */
-    #chat-messages { max-height: min(460px, calc(100vh - 300px)); }
+    /* Panel never taller than the window; the message list is what shrinks. */
+    #chat-panel { max-height: calc(100vh - 120px); }
+    #chat-messages { max-height: min(460px, calc(100vh - 300px)); min-height: 120px; flex: 1 1 auto; }
     .msg.has-card { max-width: 100%; width: 100%; }
     .agri-card {
       width: 100%; box-sizing: border-box; margin-top: 4px;
@@ -992,7 +994,7 @@ def page_html():
     /* Phones (380px wide and similar): full-screen panel, big tap targets */
     @media (max-width: 480px) {
       #chat-panel {
-        right: 0; left: 0; bottom: 0; top: 0; width: 100vw; max-width: 100vw;
+        right: 0; left: 0; bottom: 0; top: 0; width: 100vw; max-width: 100vw; max-height: none;
         height: 100vh; height: 100dvh; border-radius: 0; border: none;
       }
       body.chat-open #chat-fab { display: none; }
