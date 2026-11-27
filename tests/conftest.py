@@ -1,0 +1,64 @@
+"""
+Shared fixtures for the chat-layer tests.
+
+Tests never touch the network or the real results/ folder:
+  * results CSVs come from tests/fixtures/results (a small synthetic copy)
+  * DEMO_MODE=1 (offline rule-based bot) unless a test sets up providers itself
+  * the live Agmarknet lookup is stubbed to "no live price today"
+  * the per-IP rate limiter is reset before every test
+"""
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "results"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import chat_engine  # noqa: E402  (loads .env once; tests override the env below)
+import chat_scope  # noqa: E402
+
+
+def point_results_to(monkeypatch, folder: Path):
+    monkeypatch.setattr(chat_engine, "RESULTS_DIR", folder)
+    monkeypatch.setattr(chat_scope, "SUMMARY_PATH", folder / "progress_summary.txt")
+
+
+@pytest.fixture(autouse=True)
+def offline_env(monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    point_results_to(monkeypatch, FIXTURES)
+    chat_engine._rate.clear()
+
+    def no_live(crop, mandi=None):
+        return {"crop": crop, "mandi": mandi, "available": False, "api_ok": True, "prices": [],
+                "source": "Agmarknet (data.gov.in)", "message": "stub: no live price in tests"}
+    import live_prices
+    monkeypatch.setattr(live_prices, "get_live_mandi_prices", no_live)
+    yield
+
+
+@pytest.fixture
+def results_without(tmp_path, monkeypatch):
+    """Return a function that copies the fixture CSVs minus the named files and points the tools at them."""
+    def make(*missing):
+        folder = tmp_path / "results"
+        folder.mkdir(exist_ok=True)
+        for f in FIXTURES.iterdir():
+            if f.name not in missing:
+                shutil.copy(f, folder / f.name)
+        point_results_to(monkeypatch, folder)
+        return folder
+    return make
+
+
+def ask(message, lang="en", history=None, **kw):
+    """run_chat with a fresh client id each time (the rate limiter is per IP)."""
+    ask.n += 1
+    return chat_engine.run_chat(message, history or [], f"test-{ask.n}", lang=lang, **kw)
+
+
+ask.n = 0

@@ -46,7 +46,7 @@ MANDI_SYNONYMS = {
 # Words that name crops / places we have NO data for (rule 9).
 UNSUPPORTED_CROP_WORDS = {
     "rice": "Rice", "paddy": "Rice", "chawal": "Rice", "basmati": "Rice", "dhan": "Rice",
-    "चावल": "चावल", "धान": "धान", "ਚੌਲ": "ਚੌਲ", "ਝੋਨਾ": "ਝੋਨਾ",
+    "चावल": "चावल", "धान": "धान", "ਚੌਲ": "ਚੌਲ", "ਝੋਨਾ": "ਝੋਨਾ", "ਝੋਨੇ": "ਝੋਨਾ",
     "garlic": "Garlic", "lahsun": "Garlic", "lehsun": "Garlic", "लहसुन": "लहसुन", "ਲਸਣ": "ਲਸਣ",
     "maize": "Maize", "corn": "Maize", "makka": "Maize", "makki": "Maize", "मक्का": "मक्का", "ਮੱਕੀ": "ਮੱਕੀ",
     "cotton": "Cotton", "kapas": "Cotton", "narma": "Cotton", "कपास": "कपास", "ਕਪਾਹ": "ਕਪਾਹ", "ਨਰਮਾ": "ਨਰਮਾ",
