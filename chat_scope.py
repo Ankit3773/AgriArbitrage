@@ -30,71 +30,11 @@ except ImportError:  # keep the chat alive even if config.py cannot be imported
     DEFAULT_BUY_MANDI = "Amritsar"
 
 SUPPORTED_MANDIS = SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS
-LANGS = ("en", "hi", "pa")
-
-# ── Synonyms (canonical config.py name -> words a farmer may type) ──────────
-CROP_SYNONYMS = {
-    "Potato": ["potato", "potatoes", "aloo", "alu", "आलू", "ਆਲੂ"],
-    "Onion":  ["onion", "onions", "pyaz", "pyaaz", "piaz", "pyaj", "kanda", "प्याज", "प्याज़", "ਪਿਆਜ਼", "ਪਿਆਜ"],
-    "Tomato": ["tomato", "tomatoes", "tamatar", "tamater", "टमाटर", "ਟਮਾਟਰ"],
-    "Wheat":  ["wheat", "gehu", "gehun", "gehoon", "kanak", "गेहूं", "गेहूँ", "गेंहू", "ਕਣਕ"],
-}
-MANDI_SYNONYMS = {
-    "Amritsar":   ["amritsar", "अमृतसर", "ਅੰਮ੍ਰਿਤਸਰ"],
-    "Jalandhar":  ["jalandhar", "jalandar", "jullundur", "जालंधर", "ਜਲੰਧਰ"],
-    "Ludhiana":   ["ludhiana", "लुधियाना", "ਲੁਧਿਆਣਾ"],
-    "Phagwara":   ["phagwara", "फगवाड़ा", "फगवाड़ा", "ਫਗਵਾੜਾ"],
-    "Delhi":      ["delhi", "dilli", "new delhi", "azadpur", "दिल्ली", "ਦਿੱਲੀ"],
-    "Chandigarh": ["chandigarh", "चंडीगढ़", "चंडीगढ", "ਚੰਡੀਗੜ੍ਹ", "ਚੰਡੀਗੜ"],
-    "Jaipur":     ["jaipur", "जयपुर", "ਜੈਪੁਰ"],
-}
-
-# Words that name crops / places we have NO data for (rule 9).
-UNSUPPORTED_CROP_WORDS = {
-    "rice": "Rice", "paddy": "Rice", "chawal": "Rice", "basmati": "Rice", "dhan": "Rice",
-    "चावल": "चावल", "धान": "धान", "ਚੌਲ": "ਚੌਲ", "ਝੋਨਾ": "ਝੋਨਾ",
-    "garlic": "Garlic", "lahsun": "Garlic", "lehsun": "Garlic", "लहसुन": "लहसुन", "ਲਸਣ": "ਲਸਣ",
-    "maize": "Maize", "corn": "Maize", "makka": "Maize", "makki": "Maize", "मक्का": "मक्का", "ਮੱਕੀ": "ਮੱਕੀ",
-    "cotton": "Cotton", "kapas": "Cotton", "narma": "Cotton", "कपास": "कपास", "ਕਪਾਹ": "ਕਪਾਹ", "ਨਰਮਾ": "ਨਰਮਾ",
-    "sugarcane": "Sugarcane", "ganna": "Sugarcane", "गन्ना": "गन्ना", "ਗੰਨਾ": "ਗੰਨਾ",
-    "mustard": "Mustard", "sarson": "Mustard", "सरसों": "सरसों", "ਸਰ੍ਹੋਂ": "ਸਰ੍ਹੋਂ",
-    "soybean": "Soybean", "soyabean": "Soybean", "bajra": "Bajra", "jowar": "Jowar",
-    "barley": "Barley", "jau": "Barley", "gram": "Gram", "chana": "Gram", "चना": "चना",
-    "cauliflower": "Cauliflower", "gobhi": "Cauliflower", "cabbage": "Cabbage", "गोभी": "गोभी",
-    "brinjal": "Brinjal", "baingan": "Brinjal", "peas": "Peas", "matar": "Peas",
-    "carrot": "Carrot", "gajar": "Carrot", "ginger": "Ginger", "adrak": "Ginger",
-    "chilli": "Chilli", "chili": "Chilli", "mirch": "Chilli", "banana": "Banana",
-    "apple": "Apple", "mango": "Mango", "capsicum": "Capsicum", "okra": "Okra", "bhindi": "Okra",
-    "kinnow": "Kinnow", "moong": "Moong", "masoor": "Masoor",
-}
-UNSUPPORTED_PLACE_WORDS = {
-    "mumbai": "Mumbai", "bombay": "Mumbai", "vashi": "Mumbai", "मुंबई": "मुंबई", "ਮੁੰਬਈ": "ਮੁੰਬਈ",
-    "ahmedabad": "Ahmedabad", "अहमदाबाद": "अहमदाबाद",
-    "lucknow": "Lucknow", "लखनऊ": "लखनऊ",
-    "bangalore": "Bangalore", "bengaluru": "Bangalore", "बेंगलुरु": "बेंगलुरु", "बैंगलोर": "बैंगलोर",
-    "pune": "Pune", "पुणे": "पुणे", "kolkata": "Kolkata", "calcutta": "Kolkata", "कोलकाता": "कोलकाता",
-    "chennai": "Chennai", "hyderabad": "Hyderabad", "nashik": "Nashik", "lasalgaon": "Lasalgaon",
-    "indore": "Indore", "bhopal": "Bhopal", "patna": "Patna", "surat": "Surat", "nagpur": "Nagpur",
-    "kanpur": "Kanpur", "agra": "Agra", "varanasi": "Varanasi", "patiala": "Patiala",
-    "ਪਟਿਆਲਾ": "ਪਟਿਆਲਾ", "पटियाला": "पटियाला", "bathinda": "Bathinda", "ਬਠਿੰਡਾ": "ਬਠਿੰਡਾ",
-    "mohali": "Mohali", "karnal": "Karnal", "panipat": "Panipat", "ambala": "Ambala",
-    "sonipat": "Sonipat", "moga": "Moga", "hoshiarpur": "Hoshiarpur", "gurdaspur": "Gurdaspur",
-    "pathankot": "Pathankot", "firozpur": "Firozpur", "ferozepur": "Firozpur", "sangrur": "Sangrur",
-}
-
-# Localised display names for replies.
-LOCAL_NAMES = {
-    "hi": {
-        "Potato": "आलू", "Onion": "प्याज", "Tomato": "टमाटर", "Wheat": "गेहूं",
-        "Amritsar": "अमृतसर", "Jalandhar": "जालंधर", "Ludhiana": "लुधियाना", "Phagwara": "फगवाड़ा",
-        "Delhi": "दिल्ली", "Chandigarh": "चंडीगढ़", "Jaipur": "जयपुर",
-    },
-    "pa": {
-        "Potato": "ਆਲੂ", "Onion": "ਪਿਆਜ਼", "Tomato": "ਟਮਾਟਰ", "Wheat": "ਕਣਕ",
-        "Amritsar": "ਅੰਮ੍ਰਿਤਸਰ", "Jalandhar": "ਜਲੰਧਰ", "Ludhiana": "ਲੁਧਿਆਣਾ", "Phagwara": "ਫਗਵਾੜਾ",
-        "Delhi": "ਦਿੱਲੀ", "Chandigarh": "ਚੰਡੀਗੜ੍ਹ", "Jaipur": "ਜੈਪੁਰ",
-    },
-}
+# Synonym maps, unsupported-scope words and local names live in lang_data.py.
+from lang_data import (  # noqa: E402  (re-exported for older imports)
+    CROP_SYNONYMS, LANGS, LOCAL_NAMES, MANDI_SYNONYMS,
+    UNSUPPORTED_CROP_WORDS, UNSUPPORTED_PLACE_WORDS,
+)
 
 _DIGITS = str.maketrans("०१२३४५६७८९੦੧੨੩੪੫੬੭੮੯", "01234567890123456789")
 
@@ -267,3 +207,71 @@ def get_data_source() -> str:
         return "unknown"
     m = re.search(r"Data source\s*:\s*([a-zA-Z]+)", text)
     return m.group(1).strip().lower() if m else "unknown"
+
+
+# ── Normalisation for LLM mode ───────────────────────────────────────────────
+def canonical_hint(message: str) -> str:
+    """
+    A short note appended to the farmer's message before it goes to an LLM, so
+    Hinglish / Devanagari / Gurmukhi names reach the tools as config.py names
+    ("pyaz amritsar se" -> crop=Onion, origin mandi=Amritsar). Empty if nothing found.
+    """
+    crops = find_crops(message)
+    mandis = find_mandis(message)
+    parts = []
+    if crops:
+        parts.append("crop=" + ", ".join(crops))
+    origin = [m for m in mandis if m in SUPPORTED_BUY_MANDIS]
+    sell = [m for m in mandis if m in SUPPORTED_SELL_MANDIS]
+    if origin:
+        parts.append("origin mandi=" + ", ".join(origin))
+    if sell:
+        parts.append("sell mandi=" + ", ".join(sell))
+    try:
+        from offline_bot import parse_quantity
+        qty = parse_quantity(message)
+    except Exception:
+        qty = None
+    if qty:
+        parts.append(f"quantity={qty:g} quintal")
+    if not parts:
+        return ""
+    return ("[Recognised from the farmer's words: " + "; ".join(parts)
+            + ". Use these exact English names in tool calls.]")
+
+
+_MONEY_KEY_RE = re.compile(r"price|profit|cost|fee|loss|revenue|rmse", re.I)
+
+
+def add_inr_fields(obj):
+    """
+    Copy of a tool result where every rupee number also gets a '<key>_inr' text
+    twin in Indian format (125000 -> '₹1,25,000'), for the LLM to copy verbatim.
+    The raw numbers are kept unchanged.
+    """
+    if isinstance(obj, list):
+        return [add_inr_fields(x) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        out[k] = add_inr_fields(v)
+        if (isinstance(v, (int, float)) and not isinstance(v, bool)
+                and _MONEY_KEY_RE.search(k) and "pct" not in k):
+            out[f"{k}_inr"] = fmt_inr(v, 0 if float(v) == int(v) else 2)
+    return out
+
+
+_RUPEE_RE = re.compile(r"(?:₹|\bRs\.?|\bINR)\s?(-?\d[\d,]*(?:\.\d+)?)")
+
+
+def indianize_rupees(text: str) -> str:
+    """
+    Rewrite rupee amounts in LLM text into Indian grouping without changing the
+    value: 'Rs 125000.5' / '₹125,000.50' -> '₹1,25,000.5' / '₹1,25,000.50'.
+    """
+    def _fix(m):
+        raw = m.group(1).replace(",", "")
+        decimals = len(raw.split(".")[1]) if "." in raw else 0
+        return fmt_inr(raw, decimals)
+    return _RUPEE_RE.sub(_fix, text or "")

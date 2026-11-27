@@ -22,8 +22,10 @@ import time
 
 from chat_scope import (
     SUPPORTED_BUY_MANDIS, SUPPORTED_CROPS, SUPPORTED_MANDIS,
-    canonical_crop, canonical_mandi, get_data_source, supported_list_text,
+    add_inr_fields, canonical_crop, canonical_mandi, get_data_source, indianize_rupees,
+    local_name, supported_list_text,
 )
+from lang_data import LANG_NAMES, norm_lang, t
 
 # Checked on 2026-11-27 against this project's key: gemini-3.5-flash-lite supports
 # function calling on the free tier and answers in ~1 s. Override with GEMINI_MODEL.
@@ -34,8 +36,6 @@ PROVIDER_TIMEOUT_S = 12
 PROVIDER_RETRIES = 1
 MAX_TOOL_ROUNDS = 5
 TEMPERATURE = 0.2
-
-LANG_NAMES = {"en": "English", "hi": "Hindi (Devanagari script)", "pa": "Punjabi (Gurmukhi script)"}
 
 _executor = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="llm")
 _state_lock = threading.Lock()
@@ -166,9 +166,32 @@ def _system_text(messages: list, lang: str) -> str:
         extra.append("DATA SOURCE: forecasts, recommendations, profits and model accuracy come from SYNTHETIC "
                      "demo data. Say this briefly in one short line. Only get_live_price 'live' results are "
                      "real (today's Agmarknet prices); label them separately.")
-    if lang in LANG_NAMES:
-        extra.append(f"Reply in {LANG_NAMES[lang]}. Keep all numbers in digits exactly as the tools return them.")
+    extra.append(_language_rules(norm_lang(lang)))
     return "\n\n".join(sys_parts + extra)
+
+
+def _language_rules(lang: str) -> str:
+    """Reply-language and number rules appended to the system prompt."""
+    name = LANG_NAMES[lang]
+    rules = [
+        f"LANGUAGE: Reply ONLY in {name}, whatever language or script the farmer writes in "
+        "(English, Hindi, Punjabi or Hinglish in Latin letters). Never mix in another language.",
+        "STYLE: Simple everyday words a village farmer uses. Short sentences. At most about 8 short "
+        "lines. No technical jargon. Put the answer (best mandi / profit) first.",
+        "NUMBERS: Every number must come from a tool result. Write digits 0-9 only (never Devanagari or "
+        "Gurmukhi digits, never number words). Never round, convert or recompute a number, except "
+        "total = per-quintal value x the farmer's quantity. For rupee amounts, copy the matching "
+        "'*_inr' text from the tool result exactly (Indian grouping, e.g. ₹1,25,000).",
+        f"Write the closing note line in {name}: \"{t(lang, 'disclaimer')}\"",
+    ]
+    if lang != "en":
+        names = ", ".join(f"{k} = {v}" for k, v in
+                          ((n, local_name(n, lang)) for n in SUPPORTED_CROPS + SUPPORTED_MANDIS))
+        rules.append(f"In the reply, write crop and mandi names in {name}: {names}. "
+                     "In tool calls always use the English names.")
+        if get_data_source() == "synthetic":
+            rules.append(f"Say the demo-data line in {name}, e.g. \"{t(lang, 'synthetic')}\"")
+    return "\n".join(rules)
 
 
 # ── Gemini ───────────────────────────────────────────────────────────────────
@@ -226,7 +249,7 @@ def _gemini_attempt(messages, tools, lang, tool_fn):
             text = (resp.text or "").strip()
             if not text:
                 raise ProviderError("Gemini returned an empty reply")
-            return {"reply": text, "tools_used": tools_used, "tool_results": tool_results}
+            return {"reply": indianize_rupees(text), "tools_used": tools_used, "tool_results": tool_results}
 
         contents.append(cand.content)  # keep the model turn as-is (thought signatures)
         resp_parts = []
@@ -235,7 +258,8 @@ def _gemini_attempt(messages, tools, lang, tool_fn):
             out = execute_tool(fc.name, args, tool_fn)
             tools_used.append(fc.name)
             tool_results.append({"tool": fc.name, "args": args, "result": out})
-            resp_parts.append(types.Part.from_function_response(name=fc.name, response={"result": out}))
+            resp_parts.append(types.Part.from_function_response(name=fc.name,
+                                                                response={"result": add_inr_fields(out)}))
         contents.append(types.Content(role="user", parts=resp_parts))
     raise ProviderError("Gemini used too many tool rounds", retryable=False)
 
@@ -266,7 +290,7 @@ def _groq_attempt(messages, tools, lang, tool_fn):
             text = (msg.content or "").strip()
             if not text:
                 raise ProviderError("Groq returned an empty reply")
-            return {"reply": text, "tools_used": tools_used, "tool_results": tool_results}
+            return {"reply": indianize_rupees(text), "tools_used": tools_used, "tool_results": tool_results}
 
         convo.append({
             "role": "assistant",
@@ -284,7 +308,7 @@ def _groq_attempt(messages, tools, lang, tool_fn):
             tools_used.append(tc.function.name)
             tool_results.append({"tool": tc.function.name, "args": args, "result": out})
             convo.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name,
-                          "content": json.dumps(out)})
+                          "content": json.dumps(add_inr_fields(out), ensure_ascii=False)})
     raise ProviderError("Groq used too many tool rounds", retryable=False)
 
 
@@ -293,6 +317,7 @@ def _offline(messages, lang):
     import offline_bot
     users = [m for m in messages if m.get("role") == "user"]
     last = users[-1]["content"] if users else ""
+    last = last.split("\n[Recognised from the farmer's words:")[0]  # drop the LLM-only hint
     history = [m for m in messages if m.get("role") in ("user", "assistant")][:-1]
     out = offline_bot.answer(last, history, lang)
     return {"reply": out["reply"], "tools_used": out["tools_used"], "tool_results": out["tool_results"]}
@@ -356,7 +381,7 @@ def chat_with_tools(messages: list, tools: list, lang: str = "en", tool_fn: dict
         out = _offline(messages, lang)
     except Exception as e:
         logging.exception(f"[chat] offline bot failed: {e}")
-        out = {"reply": "Sorry, I could not answer right now. Please try again.",
+        out = {"reply": t(norm_lang(lang), "generic_err"),
                "tools_used": [], "tool_results": []}
     out["provider"] = "offline"
     logging.info(f"[chat] provider=offline answered tools={out['tools_used']}"

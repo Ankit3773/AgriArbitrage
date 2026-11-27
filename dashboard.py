@@ -39,7 +39,7 @@ try:
 except ImportError as _ce:
     logging.warning(f"chat_engine import failed: {_ce}")
     CHAT_ENABLED = False
-    def run_chat(message, history, client_ip=""):
+    def run_chat(message, history, client_ip="", lang=None):
         return {"reply": "Chat engine not available. Check chat_engine.py and dependencies.", "tools_used": []}
 
 
@@ -795,6 +795,12 @@ def page_html():
       background: rgba(255,255,255,.18); border: none; color: white;
       border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 15px;
     }
+    #chat-header .head-actions { display: flex; gap: 6px; align-items: center; }
+    #chat-lang {
+      background: rgba(255,255,255,.18); color: white; border: 1px solid rgba(255,255,255,.35);
+      border-radius: 8px; padding: 4px 6px; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    #chat-lang option { color: #222; }
 
     /* Suggestions */
     #chat-suggestions {
@@ -861,7 +867,7 @@ def page_html():
   </style>
 
   <!-- Floating button -->
-  <button id="chat-fab" onclick="toggleChat()" title="Ask AgriBot">
+  <button id="chat-fab" onclick="toggleChat()" title="Ask AgriBot" aria-label="Ask AgriBot">
     🌾
     <span class="badge" id="chat-badge">1</span>
   </button>
@@ -870,17 +876,20 @@ def page_html():
   <div id="chat-panel">
     <div id="chat-header">
       <div>
-        <div class="title">🤖 AgriBot Assistant</div>
-        <div class="subtitle">Ask about prices, profits & where to sell</div>
+        <div class="title" id="chat-title">🤖 AgriBot Assistant</div>
+        <div class="subtitle" id="chat-subtitle">Ask about prices, profits & where to sell</div>
       </div>
-      <button id="chat-close" onclick="toggleChat()">✕</button>
+      <div class="head-actions">
+        <select id="chat-lang" onchange="setChatLang(this.value)" aria-label="Language" title="Language">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+          <option value="pa">ਪੰਜਾਬੀ</option>
+        </select>
+        <button id="chat-close" onclick="toggleChat()" title="Close" aria-label="Close">✕</button>
+      </div>
     </div>
 
-    <div id="chat-suggestions">
-      <button class="suggestion-btn" onclick="sendSuggestion(this)">Where should I sell my potato from Amritsar?</button>
-      <button class="suggestion-btn" onclick="sendSuggestion(this)">Is it profitable to sell tomato in Delhi at 2200 if I bought at 1800?</button>
-      <button class="suggestion-btn" onclick="sendSuggestion(this)">How reliable are your predictions?</button>
-    </div>
+    <div id="chat-suggestions"></div>
 
     <div id="chat-messages"></div>
     <div id="chat-char-count">0 / 500</div>
@@ -888,11 +897,91 @@ def page_html():
     <div id="chat-input-row">
       <textarea id="chat-input" rows="1" placeholder="Ask about crops, prices, profits…"
         maxlength="500" onkeydown="chatKeyDown(event)" oninput="updateCharCount()"></textarea>
-      <button id="chat-send" onclick="sendChat()">➤</button>
+      <button id="chat-send" onclick="sendChat()" title="Send" aria-label="Send">➤</button>
     </div>
   </div>
 
+  <!-- Chat UI strings in English / Hindi / Punjabi (from lang_data.py) -->
+  <script src="/chat_i18n.js"></script>
   <script>
+  // ── Language (en / hi / pa) ─────────────────────────────────────────────────
+  // English fallback in case /chat_i18n.js could not load: the chat must still work.
+  const CHAT_I18N = window.AGRIBOT_I18N || {en: {
+    lang_label: 'Language', title: '🤖 AgriBot Assistant',
+    subtitle: 'Ask about prices, profits & where to sell',
+    welcome: '👋 Namaste! I am AgriBot.\n\nAsk me where to sell your crop, check a profit calculation, or see forecast prices.',
+    placeholder: 'Ask about crops, prices, profits…',
+    suggestions: ['Where should I sell 10 quintal potato from Amritsar?',
+                  'I bought tomato at 1800. Profit if I sell in Delhi at 2200?',
+                  'How reliable are your predictions?'],
+    based_on: '📊 Based on: ', no_response: 'Sorry, I could not get a response.',
+    network_error: '⚠️ Network error. Please check the server is running.',
+    fab_title: 'Ask AgriBot', send_title: 'Send', close_title: 'Close', tools: {}
+  }};
+  const CHAT_LANG_KEY = 'agribot_lang';
+  let chatLang = 'en';
+  try {
+    const saved = localStorage.getItem(CHAT_LANG_KEY);
+    if (saved && CHAT_I18N[saved]) chatLang = saved;
+  } catch (e) { /* private mode / storage blocked: keep English */ }
+
+  function L(key) {
+    const cur = CHAT_I18N[chatLang] || CHAT_I18N.en;
+    return (cur[key] !== undefined) ? cur[key] : CHAT_I18N.en[key];
+  }
+
+  function toolsText(toolsUsed) {
+    const names = L('tools') || {};
+    return L('based_on') + [...new Set(toolsUsed)].map(n => names[n] || n).join(', ');
+  }
+
+  // Re-label every chat UI string without reloading the page.
+  function applyChatLang() {
+    document.documentElement.setAttribute('data-chat-lang', chatLang);
+    const sel = document.getElementById('chat-lang');
+    sel.value = chatLang;
+    sel.title = L('lang_label'); sel.setAttribute('aria-label', L('lang_label'));
+    document.getElementById('chat-title').textContent = L('title');
+    document.getElementById('chat-subtitle').textContent = L('subtitle');
+    const input = document.getElementById('chat-input');
+    input.placeholder = L('placeholder');
+    input.setAttribute('lang', chatLang);
+    document.getElementById('chat-send').title = L('send_title');
+    document.getElementById('chat-close').title = L('close_title');
+    const fab = document.getElementById('chat-fab');
+    fab.title = L('fab_title'); fab.setAttribute('aria-label', L('fab_title'));
+
+    const box = document.getElementById('chat-suggestions');
+    box.innerHTML = '';
+    (L('suggestions') || []).forEach(q => {
+      const b = document.createElement('button');
+      b.className = 'suggestion-btn';
+      b.textContent = q;
+      b.title = q;
+      b.onclick = () => sendSuggestion(b);
+      box.appendChild(b);
+    });
+
+    // "Based on" lines of earlier replies follow the new language too.
+    document.querySelectorAll('#chat-messages .tools-line').forEach(el => {
+      try { el.textContent = toolsText(JSON.parse(el.dataset.tools || '[]')); } catch (e) {}
+    });
+    // If only the welcome message is showing, swap it for the new language.
+    const msgs = document.querySelectorAll('#chat-messages .msg');
+    if (msgs.length === 1 && msgs[0].dataset.welcome === '1') {
+      document.getElementById('chat-messages').innerHTML = '';
+      chatHistory = [];
+      appendMsg('assistant', L('welcome'), [], true);
+    }
+  }
+
+  function setChatLang(lang) {
+    if (!CHAT_I18N[lang]) lang = 'en';
+    chatLang = lang;
+    try { localStorage.setItem(CHAT_LANG_KEY, lang); } catch (e) { /* ignore */ }
+    applyChatLang();
+  }
+
   // ── State ───────────────────────────────────────────────────────────────────
   let chatHistory = [];
   let chatOpen    = false;
@@ -902,12 +991,12 @@ def page_html():
   function toggleChat() {
     chatOpen = !chatOpen;
     document.getElementById('chat-panel').classList.toggle('open', chatOpen);
+    // Setting textContent removes the badge span, so guard it (it used to throw here and skip the welcome).
+    const badge = document.getElementById('chat-badge');
+    if (badge) badge.style.display = 'none';
     document.getElementById('chat-fab').textContent = chatOpen ? '✕' : '🌾';
-    document.getElementById('chat-badge').style.display = 'none';
     if (chatOpen && chatHistory.length === 0) {
-      appendMsg('assistant',
-        '👋 Namaste! I am AgriBot.\n\nAsk me where to sell your crop, check a profit calculation, or see forecast prices.\n\nAll my numbers come directly from your ML models — I never make them up.',
-        []);
+      appendMsg('assistant', L('welcome'), [], true);
     }
     if (chatOpen) setTimeout(() => document.getElementById('chat-input').focus(), 100);
   }
@@ -931,10 +1020,11 @@ def page_html():
   }
 
   // ── Append a message bubble ──────────────────────────────────────────────────
-  function appendMsg(role, text, toolsUsed) {
+  function appendMsg(role, text, toolsUsed, isWelcome) {
     const box = document.getElementById('chat-messages');
     const wrap = document.createElement('div');
     wrap.className = 'msg ' + role;
+    if (isWelcome) wrap.dataset.welcome = '1';
 
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
@@ -948,7 +1038,8 @@ def page_html():
     if (toolsUsed && toolsUsed.length) {
       const tl = document.createElement('div');
       tl.className = 'tools-line';
-      tl.textContent = '📊 Based on: ' + [...new Set(toolsUsed)].join(', ');
+      tl.dataset.tools = JSON.stringify(toolsUsed);
+      tl.textContent = toolsText(toolsUsed);
       wrap.appendChild(tl);
     }
     box.appendChild(wrap);
@@ -996,21 +1087,24 @@ def page_html():
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           message: msg,
+          lang: chatLang,
           history: chatHistory.slice(-11, -1)   // last 10 (excluding the one just added)
         })
       });
       const data = await res.json();
       hideTyping();
-      appendMsg('assistant', data.reply || 'Sorry, I could not get a response.', data.tools_used || []);
+      appendMsg('assistant', data.reply || L('no_response'), data.tools_used || []);
     } catch (err) {
       hideTyping();
-      appendMsg('assistant', '⚠️ Network error. Please check the server is running.', []);
+      appendMsg('assistant', L('network_error'), []);
     } finally {
       chatBusy = false;
       document.getElementById('chat-send').disabled = false;
       input.focus();
     }
   }
+
+  applyChatLang();
 
   // ── Auto-refresh: skip if chat is open (preserves conversation) ─────────────
   const _origCountdown = 60;
@@ -1084,6 +1178,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/csv/"):
             name = Path(path[len("/api/csv/"):]).name
             self.send_json(read_csv(name))
+            return
+
+        if path == "/chat_i18n.js":
+            # Chat UI strings (en/hi/pa) from lang_data.py; the page falls back to English if this fails.
+            try:
+                from lang_data import UI_STRINGS
+                js = "window.AGRIBOT_I18N = " + json.dumps(UI_STRINGS, ensure_ascii=False) + ";\n"
+            except Exception as e:
+                logging.error(f"/chat_i18n.js error: {e}")
+                js = "/* chat strings unavailable */\n"
+            body = js.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if path == "/api/health":
@@ -1217,17 +1327,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             history = body.get("history", [])
             if not isinstance(history, list):
                 history = []
+            lang = str(body.get("lang") or "en").strip().lower()
+            if lang not in ("en", "hi", "pa"):
+                lang = "en"
 
             # Get caller IP for rate limiting
             client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
 
             try:
-                result = run_chat(message, history, client_ip)
+                result = run_chat(message, history, client_ip, lang=lang)
             except Exception as e:
                 logging.error(f"/api/chat error: {e}")
                 result = {"reply": "Sorry, something went wrong. Please try again.", "tools_used": []}
             result.setdefault("provider", "none")
-            logging.info(f"/api/chat answered by provider={result.get('provider')} "
+            logging.info(f"/api/chat answered by provider={result.get('provider')} lang={lang} "
                          f"tools={result.get('tools_used')}")
 
             self.send_json(result)

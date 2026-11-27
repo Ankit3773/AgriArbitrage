@@ -516,7 +516,7 @@ STRICT RULES:
    - ONLY ask the user for missing distance or days held if the route is NOT found in the recommendations data.
 5. Add exactly one short line at the end: "Note: This is a forecast estimate, not a guaranteed price."
 6. Keep answers short, simple, and farmer-friendly. Avoid jargon.
-7. If the farmer writes in Hindi or Punjabi, reply in the same language. Keep numbers in digits.
+7. Reply in the language given under LANGUAGE below, even if the farmer writes in another one. Keep numbers in digits.
 8. When recommending a mandi, always state: sell price, distance, days, net profit/qtl.
 9. LIVE vs PREDICTED: for today's / current / live price ("aaj ka bhaav") call get_live_price.
    Show the two kinds of numbers in separate, clearly labelled lines:
@@ -534,7 +534,7 @@ STRICT RULES:
 #  MAIN ENTRY POINT (provider chain via llm_provider.py)
 # ════════════════════════════════════════════════════════════════════════════════
 
-def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> dict:
+def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang: str | None = None) -> dict:
     """
     Parameters
     ----------
@@ -542,6 +542,8 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
     history    : List of {"role": "user"|"assistant", "content": "..."} dicts
                  (last MAX_HISTORY_MSGS entries are used).
     client_ip  : Caller IP for rate limiting.
+    lang       : Optional reply language from the chat's language picker: 'en' | 'hi' | 'pa'.
+                 If missing/invalid, it is detected from the message script (Latin -> 'en').
 
     Returns
     -------
@@ -550,17 +552,22 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
       "tools_used"   : list[str] — tool names that were called
       "tool_results" : list[dict] — {"tool", "args", "result"} raw tool JSON (for cards)
       "provider"     : "gemini" | "groq" | "offline" | "scope"
-      "lang"         : "en" | "hi" | "pa" (detected from script)
+      "lang"         : "en" | "hi" | "pa" (the reply language)
       "data_source"  : "real" | "synthetic" | "unknown"
     """
+    from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
+    from lang_data import LANGS, t
+
+    message = str(message or "").strip()[:MAX_MSG_CHARS]
+    lang = lang if lang in LANGS else detect_lang(message)
+
     # ── Rate limit ────────────────────────────────────────────────────────────
     if not check_rate_limit(client_ip):
-        return {"reply": "Too many requests, please wait a minute and try again.", "tools_used": []}
+        return {"reply": t(lang, "rate_limit"), "tools_used": [], "lang": lang}
 
     # ── Validate inputs ───────────────────────────────────────────────────────
-    message = str(message).strip()[:MAX_MSG_CHARS]
     if not message:
-        return {"reply": "Please type a question.", "tools_used": []}
+        return {"reply": t(lang, "empty"), "tools_used": [], "lang": lang}
 
     safe_history = []
     for m in history[-MAX_HISTORY_MSGS:]:
@@ -569,9 +576,7 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
         if role in ("user", "assistant") and isinstance(content, str):
             safe_history.append({"role": role, "content": content})
 
-    # ── Language + supported scope (config.py crops/mandis only) ─────────────
-    from chat_scope import detect_lang, get_data_source, scope_check
-    lang = detect_lang(message)
+    # ── Supported scope (config.py crops/mandis only) ────────────────────────
     data_source = get_data_source()
     scoped = scope_check(message, lang)
     if scoped:
@@ -582,7 +587,9 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
     # ── Provider chain: Gemini -> Groq -> offline rule-based (llm_provider.py) ──
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(safe_history)
-    messages.append({"role": "user", "content": message})
+    # Synonym normalisation: Hinglish / Devanagari / Gurmukhi names -> config.py names for the tools.
+    hint = canonical_hint(message)
+    messages.append({"role": "user", "content": message + ("\n" + hint if hint else "")})
 
     try:
         from llm_provider import chat_with_tools

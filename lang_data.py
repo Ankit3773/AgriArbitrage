@@ -1,0 +1,428 @@
+"""
+lang_data.py
+============
+All language data for the AgriBot chat layer, in one place:
+
+  * synonym maps: words a farmer may type (English, Hinglish, Devanagari,
+    Gurmukhi) -> canonical config.py crop / mandi names
+  * words for crops / places we have NO data for (rule 9)
+  * local display names of crops and mandis in Hindi and Punjabi
+  * chat UI strings (header, welcome, placeholder, suggestion chips, ...)
+  * offline-mode reply templates
+
+Languages: "en" English, "hi" Hindi (Devanagari), "pa" Punjabi (Gurmukhi).
+Pure data plus two tiny helpers (t(), translate_advice()); no imports from the
+pipeline, so it can never break the chat.
+
+Templates never contain numbers of their own: every number is filled in by the
+caller from a tool result. {u} (per-quintal unit) and {km_u} (kilometre unit)
+are filled in automatically by t().
+"""
+
+import re
+
+LANGS = ("en", "hi", "pa")
+DEFAULT_LANG = "en"
+
+# ── Synonyms (canonical config.py name -> words a farmer may type) ───────────
+CROP_SYNONYMS = {
+    "Potato": ["potato", "potatoes", "aloo", "aaloo", "alu", "aalu", "batata", "आलू", "ਆਲੂ"],
+    "Onion":  ["onion", "onions", "pyaz", "pyaaz", "piaz", "pyaj", "pyaaj", "piyaz", "piyaj", "kanda",
+               "प्याज", "प्याज़", "ਪਿਆਜ਼", "ਪਿਆਜ", "ਗੰਢੇ"],
+    "Tomato": ["tomato", "tomatoes", "tamatar", "tamater", "timatar", "टमाटर", "ਟਮਾਟਰ"],
+    "Wheat":  ["wheat", "gehu", "gehun", "gehoon", "gahu", "kanak", "गेहूं", "गेहूँ", "गेंहू",
+               "गेहूॅं", "ਕਣਕ"],
+}
+MANDI_SYNONYMS = {
+    "Amritsar":   ["amritsar", "ambarsar", "अमृतसर", "ਅੰਮ੍ਰਿਤਸਰ", "ਅੰਬਰਸਰ"],
+    "Jalandhar":  ["jalandhar", "jalandar", "jullundur", "jalander", "जालंधर", "जलंधर", "ਜਲੰਧਰ"],
+    "Ludhiana":   ["ludhiana", "ludhiyana", "लुधियाना", "ਲੁਧਿਆਣਾ"],
+    "Phagwara":   ["phagwara", "phagwada", "फगवाड़ा", "फगवाड़ा", "फगवाडा", "ਫਗਵਾੜਾ"],
+    "Delhi":      ["delhi", "dilli", "new delhi", "azadpur", "दिल्ली", "ਦਿੱਲੀ", "ਦਿਲੀ"],
+    "Chandigarh": ["chandigarh", "chandigad", "चंडीगढ़", "चंडीगढ", "ਚੰਡੀਗੜ੍ਹ", "ਚੰਡੀਗੜ"],
+    "Jaipur":     ["jaipur", "जयपुर", "ਜੈਪੁਰ"],
+}
+
+# Words that name crops / places we have NO data for (rule 9).
+UNSUPPORTED_CROP_WORDS = {
+    "rice": "Rice", "paddy": "Rice", "chawal": "Rice", "basmati": "Rice", "dhan": "Rice",
+    "चावल": "चावल", "धान": "धान", "ਚੌਲ": "ਚੌਲ", "ਝੋਨਾ": "ਝੋਨਾ",
+    "garlic": "Garlic", "lahsun": "Garlic", "lehsun": "Garlic", "लहसुन": "लहसुन", "ਲਸਣ": "ਲਸਣ",
+    "maize": "Maize", "corn": "Maize", "makka": "Maize", "makki": "Maize", "मक्का": "मक्का", "ਮੱਕੀ": "ਮੱਕੀ",
+    "cotton": "Cotton", "kapas": "Cotton", "narma": "Cotton", "कपास": "कपास", "ਕਪਾਹ": "ਕਪਾਹ", "ਨਰਮਾ": "ਨਰਮਾ",
+    "sugarcane": "Sugarcane", "ganna": "Sugarcane", "गन्ना": "गन्ना", "ਗੰਨਾ": "ਗੰਨਾ",
+    "mustard": "Mustard", "sarson": "Mustard", "सरसों": "सरसों", "ਸਰ੍ਹੋਂ": "ਸਰ੍ਹੋਂ",
+    "soybean": "Soybean", "soyabean": "Soybean", "bajra": "Bajra", "jowar": "Jowar",
+    "barley": "Barley", "jau": "Barley", "gram": "Gram", "chana": "Gram", "चना": "चना",
+    "cauliflower": "Cauliflower", "gobhi": "Cauliflower", "cabbage": "Cabbage", "गोभी": "गोभी",
+    "brinjal": "Brinjal", "baingan": "Brinjal", "peas": "Peas", "matar": "Peas",
+    "carrot": "Carrot", "gajar": "Carrot", "ginger": "Ginger", "adrak": "Ginger",
+    "chilli": "Chilli", "chili": "Chilli", "mirch": "Chilli", "banana": "Banana",
+    "apple": "Apple", "mango": "Mango", "capsicum": "Capsicum", "okra": "Okra", "bhindi": "Okra",
+    "kinnow": "Kinnow", "moong": "Moong", "masoor": "Masoor",
+    "भिंडी": "भिंडी", "ਭਿੰਡੀ": "ਭਿੰਡੀ", "मटर": "मटर", "ਮਟਰ": "ਮਟਰ", "गाजर": "गाजर", "ਗਾਜਰ": "ਗਾਜਰ",
+    "मिर्च": "मिर्च", "ਮਿਰਚ": "ਮਿਰਚ", "अदरक": "अदरक", "बैंगन": "बैंगन", "ਬੈਂਗਣ": "ਬੈਂਗਣ",
+    "सोयाबीन": "सोयाबीन", "बाजरा": "बाजरा", "ਬਾਜਰਾ": "ਬਾਜਰਾ", "ਗੋਭੀ": "ਗੋਭੀ", "ਕਿੰਨੂ": "ਕਿੰਨੂ",
+}
+UNSUPPORTED_PLACE_WORDS = {
+    "mumbai": "Mumbai", "bombay": "Mumbai", "vashi": "Mumbai", "मुंबई": "मुंबई", "ਮੁੰਬਈ": "ਮੁੰਬਈ",
+    "ahmedabad": "Ahmedabad", "अहमदाबाद": "अहमदाबाद",
+    "lucknow": "Lucknow", "लखनऊ": "लखनऊ",
+    "bangalore": "Bangalore", "bengaluru": "Bangalore", "बेंगलुरु": "बेंगलुरु", "बैंगलोर": "बैंगलोर",
+    "pune": "Pune", "पुणे": "पुणे", "kolkata": "Kolkata", "calcutta": "Kolkata", "कोलकाता": "कोलकाता",
+    "chennai": "Chennai", "hyderabad": "Hyderabad", "nashik": "Nashik", "lasalgaon": "Lasalgaon",
+    "indore": "Indore", "bhopal": "Bhopal", "patna": "Patna", "surat": "Surat", "nagpur": "Nagpur",
+    "kanpur": "Kanpur", "agra": "Agra", "varanasi": "Varanasi", "patiala": "Patiala",
+    "ਪਟਿਆਲਾ": "ਪਟਿਆਲਾ", "पटियाला": "पटियाला", "bathinda": "Bathinda", "ਬਠਿੰਡਾ": "ਬਠਿੰਡਾ",
+    "mohali": "Mohali", "karnal": "Karnal", "panipat": "Panipat", "ambala": "Ambala",
+    "sonipat": "Sonipat", "moga": "Moga", "hoshiarpur": "Hoshiarpur", "gurdaspur": "Gurdaspur",
+    "pathankot": "Pathankot", "firozpur": "Firozpur", "ferozepur": "Firozpur", "sangrur": "Sangrur",
+}
+
+# Localised display names for replies.
+LOCAL_NAMES = {
+    "hi": {
+        "Potato": "आलू", "Onion": "प्याज", "Tomato": "टमाटर", "Wheat": "गेहूं",
+        "Amritsar": "अमृतसर", "Jalandhar": "जालंधर", "Ludhiana": "लुधियाना", "Phagwara": "फगवाड़ा",
+        "Delhi": "दिल्ली", "Chandigarh": "चंडीगढ़", "Jaipur": "जयपुर",
+    },
+    "pa": {
+        "Potato": "ਆਲੂ", "Onion": "ਪਿਆਜ਼", "Tomato": "ਟਮਾਟਰ", "Wheat": "ਕਣਕ",
+        "Amritsar": "ਅੰਮ੍ਰਿਤਸਰ", "Jalandhar": "ਜਲੰਧਰ", "Ludhiana": "ਲੁਧਿਆਣਾ", "Phagwara": "ਫਗਵਾੜਾ",
+        "Delhi": "ਦਿੱਲੀ", "Chandigarh": "ਚੰਡੀਗੜ੍ਹ", "Jaipur": "ਜੈਪੁਰ",
+    },
+}
+
+LANG_NAMES = {
+    "en": "English",
+    "hi": "Hindi (Devanagari script)",
+    "pa": "Punjabi (Gurmukhi script)",
+}
+
+# ── Chat UI strings (served to the browser as /chat_i18n.js) ────────────────
+UI_STRINGS = {
+    "en": {
+        "lang_name": "English",
+        "lang_label": "Language",
+        "title": "🤖 AgriBot Assistant",
+        "subtitle": "Ask about prices, profits & where to sell",
+        "welcome": ("👋 Namaste! I am AgriBot.\n\nAsk me where to sell your crop, check a profit "
+                    "calculation, or see forecast prices.\n\nAll my numbers come directly from your "
+                    "ML models. I never make them up."),
+        "placeholder": "Ask about crops, prices, profits…",
+        "suggestions": [
+            "Where should I sell 10 quintal potato from Amritsar?",
+            "I bought tomato at 1800. Profit if I sell in Delhi at 2200?",
+            "How reliable are your predictions?",
+        ],
+        "based_on": "📊 Based on: ",
+        "no_response": "Sorry, I could not get a response.",
+        "network_error": "⚠️ Network error. Please check the server is running.",
+        "fab_title": "Ask AgriBot",
+        "send_title": "Send",
+        "close_title": "Close",
+        "tools": {
+            "get_recommendations": "mandi recommendations",
+            "calculate_profit": "profit calculator",
+            "get_price_forecast": "price forecast",
+            "get_model_info": "model accuracy",
+            "get_live_price": "today's Agmarknet price",
+        },
+    },
+    "hi": {
+        "lang_name": "हिन्दी",
+        "lang_label": "भाषा",
+        "title": "🤖 एग्रीबॉट सहायक",
+        "subtitle": "भाव, मुनाफ़ा और फसल कहाँ बेचें, पूछिए",
+        "welcome": ("👋 नमस्ते! मैं एग्रीबॉट हूँ।\n\nमुझसे पूछिए कि फसल कहाँ बेचें, मुनाफ़ा कितना होगा, "
+                    "या मंडी का अनुमानित भाव क्या है।\n\nमेरे सारे आंकड़े सीधे आपके ML मॉडल से आते हैं। "
+                    "मैं कोई आंकड़ा खुद से नहीं बनाता।"),
+        "placeholder": "फसल, भाव, मुनाफ़े के बारे में पूछिए…",
+        "suggestions": [
+            "अमृतसर से 10 क्विंटल आलू कहाँ बेचूँ?",
+            "1800 में खरीदा टमाटर दिल्ली में 2200 पर बेचूँ तो मुनाफ़ा कितना?",
+            "आपके अनुमान कितने सटीक हैं?",
+        ],
+        "based_on": "📊 आधार: ",
+        "no_response": "माफ़ कीजिए, जवाब नहीं मिल पाया।",
+        "network_error": "⚠️ नेटवर्क में दिक्कत है। कृपया देखें कि सर्वर चल रहा है।",
+        "fab_title": "एग्रीबॉट से पूछें",
+        "send_title": "भेजें",
+        "close_title": "बंद करें",
+        "tools": {
+            "get_recommendations": "मंडी सुझाव",
+            "calculate_profit": "मुनाफ़े का हिसाब",
+            "get_price_forecast": "भाव का अनुमान",
+            "get_model_info": "मॉडल की सटीकता",
+            "get_live_price": "एगमार्कनेट आज का भाव",
+        },
+    },
+    "pa": {
+        "lang_name": "ਪੰਜਾਬੀ",
+        "lang_label": "ਭਾਸ਼ਾ",
+        "title": "🤖 ਐਗਰੀਬੋਟ ਸਹਾਇਕ",
+        "subtitle": "ਭਾਅ, ਮੁਨਾਫ਼ਾ ਅਤੇ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਣੀ ਹੈ, ਪੁੱਛੋ",
+        "welcome": ("👋 ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਐਗਰੀਬੋਟ ਹਾਂ।\n\nਮੈਨੂੰ ਪੁੱਛੋ ਕਿ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਣੀ ਹੈ, ਮੁਨਾਫ਼ਾ ਕਿੰਨਾ "
+                    "ਹੋਵੇਗਾ, ਜਾਂ ਮੰਡੀ ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ ਕੀ ਹੈ।\n\nਮੇਰੇ ਸਾਰੇ ਅੰਕੜੇ ਸਿੱਧੇ ਤੁਹਾਡੇ ML ਮਾਡਲ ਤੋਂ ਆਉਂਦੇ ਹਨ। "
+                    "ਮੈਂ ਕੋਈ ਅੰਕੜਾ ਆਪਣੇ ਕੋਲੋਂ ਨਹੀਂ ਬਣਾਉਂਦਾ।"),
+        "placeholder": "ਫ਼ਸਲ, ਭਾਅ, ਮੁਨਾਫ਼ੇ ਬਾਰੇ ਪੁੱਛੋ…",
+        "suggestions": [
+            "ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ 10 ਕੁਇੰਟਲ ਆਲੂ ਕਿੱਥੇ ਵੇਚਾਂ?",
+            "1800 ਵਿੱਚ ਖ਼ਰੀਦਿਆ ਟਮਾਟਰ ਦਿੱਲੀ ਵਿੱਚ 2200 ਤੇ ਵੇਚਾਂ ਤਾਂ ਮੁਨਾਫ਼ਾ ਕਿੰਨਾ?",
+            "ਤੁਹਾਡੇ ਅੰਦਾਜ਼ੇ ਕਿੰਨੇ ਸਹੀ ਹਨ?",
+        ],
+        "based_on": "📊 ਆਧਾਰ: ",
+        "no_response": "ਮਾਫ਼ ਕਰਨਾ, ਜਵਾਬ ਨਹੀਂ ਮਿਲ ਸਕਿਆ।",
+        "network_error": "⚠️ ਨੈੱਟਵਰਕ ਵਿੱਚ ਦਿੱਕਤ ਹੈ। ਕਿਰਪਾ ਕਰਕੇ ਵੇਖੋ ਕਿ ਸਰਵਰ ਚੱਲ ਰਿਹਾ ਹੈ।",
+        "fab_title": "ਐਗਰੀਬੋਟ ਨੂੰ ਪੁੱਛੋ",
+        "send_title": "ਭੇਜੋ",
+        "close_title": "ਬੰਦ ਕਰੋ",
+        "tools": {
+            "get_recommendations": "ਮੰਡੀ ਸੁਝਾਅ",
+            "calculate_profit": "ਮੁਨਾਫ਼ੇ ਦਾ ਹਿਸਾਬ",
+            "get_price_forecast": "ਭਾਅ ਦਾ ਅੰਦਾਜ਼ਾ",
+            "get_model_info": "ਮਾਡਲ ਦੀ ਸ਼ੁੱਧਤਾ",
+            "get_live_price": "ਐਗਮਾਰਕਨੈੱਟ ਅੱਜ ਦਾ ਭਾਅ",
+        },
+    },
+}
+
+# ── Offline / server-side reply templates ────────────────────────────────────
+TEMPLATES = {
+    "en": {
+        "u": "qtl", "km_u": "km",
+        "day": "{n} day", "days": "{n} days", "qty": "{q} quintal",
+        "profit": "net profit", "loss": "net LOSS",
+        "disclaimer": "Note: This is a forecast estimate, not a guaranteed price.",
+        "synthetic": "(These numbers come from synthetic demo data, not live mandi prices.)",
+        "help": ("I can tell you where to sell, expected mandi prices, net profit and the best time to sell.\n"
+                 "Try: \"Where should I sell 10 quintal onion from Amritsar?\""),
+        "generic_err": "Sorry, I could not read the price data right now. Please try again.",
+        "rate_limit": "Too many requests, please wait a minute and try again.",
+        "empty": "Please type a question.",
+        "assume_origin": "(Assuming you are selling from {origin}.)",
+        "assume_sell": "(Assuming you sell in {mandi}.)",
+        "no_options": "Sorry, I could not find selling options for {crop} right now. Data is not available.",
+        "head_from": "**{crop} from {origin}**{qty}",
+        "best_line": ("Best mandi: **{mandi}**: expected price {price}/{u} (buy price here {buy}/{u}), "
+                      "{km} {km_u}, {days}, {pword} **{profit}/{u}**."),
+        "total_line": "For {qty}: total {pword} about **{amt}**.",
+        "all_loss": "No mandi gives a profit after costs right now, so selling locally may be better.",
+        "other_mandis": "Other mandis:",
+        "other_line": "{mandi}: {price}/{u}, {km} {km_u}, {days}, {pword} {profit}/{u}",
+        "best_time_short": "Best time to sell: {advice}{when}.",
+        "when": " (around {date} at {mandi})",
+        "advice_now": "Sell now", "advice_wait": "Wait {n} days",
+        "bt_head": "**Best time to sell {crop} from {origin}**: {advice}.",
+        "bt_date": "Best date: {date} at **{mandi}**.",
+        "bt_profit": "Expected net profit: {amt}/{u}.",
+        "bt_total": "For {qty}: about {amt}.",
+        "no_forecast": "Sorry, no price forecast is available for {crop} in {mandi} right now.",
+        "fc_head": "**{crop} price in {mandi}**",
+        "fc_current": "Current price: {amt}/{u}.",
+        "fc_forecast": "Forecast price: **{amt}/{u}** (about {days} ahead).",
+        "fc_buy": "Buy price in Punjab: {amt}/{u}.",
+        "profit_err": "Sorry, I could not calculate the profit for that route. Please tell me the sell mandi.",
+        "pc_head": "**{crop}: buy {buy}, sell {sell} per {u}, {origin} → {mandi}**",
+        "pc_diff": "Price difference: {amt}",
+        "pc_transport": "- Transport ({km} {km_u}): {amt}",
+        "pc_fee": "- Mandi fee: {amt}",
+        "pc_loading": "- Loading/unloading: {amt}",
+        "pc_shrink": "- Shrinkage loss: {amt}",
+        "pc_holding": "- Holding ({days}): {amt}",
+        "pc_net": "{pword_cap}: **{amt}/{u}**.",
+        "pm_none": "Sorry, I have no data for selling {crop} from {origin} in {mandi}.",
+        "pm_line": ("**{crop}: {origin} → {mandi}**: expected price {price}/{u}, {km} {km_u}, {days}, "
+                    "{pword} **{profit}/{u}**."),
+        "model_err": "Sorry, model accuracy information is not available right now.",
+        "model_head": "**Prediction model: {name}**",
+        "model_rmse": "Typical error (RMSE): about {amt}/{u}.",
+        "model_r2": "R² score: {r2} (closer to 1 is better).",
+        "model_mape": "Average error: {p}%.",
+        "model_pick": "It picked the best mandi {p}% of the time in backtests.",
+        "live_err": "Sorry, I could not look up today's price for {crop} right now.",
+        "live_head": "**{crop}: today's price**",
+        "live_head_m": "**{crop} in {mandi}: today's price**",
+        "live_real": "Today's real price (Agmarknet, {date}):",
+        "live_district": "{market}, {mandi} district",
+        "live_range": " (range {lo} to {hi})",
+        "live_more": "- ...and {n} more markets.",
+        "live_district_note": "({mandi} town market has no entry today; these are other markets in {mandi} district.)",
+        "live_missing": "No live price today: {names}.",
+        "live_none": "Today's real price (Agmarknet): no live price for {crop} in our mandis today.",
+        "live_none_m": "Today's real price (Agmarknet): no live price for {crop} in {mandi} today.",
+        "live_api_down": "(The Agmarknet service could not be reached or is not configured.)",
+        "pred_label": "Predicted price (model)",
+        "pred_label_demo": "Predicted price (model, demo data)",
+        "live_pred": "{label}: {amt}/{u} (about {days} ahead).",
+        "live_pred_synth": "(The predicted price comes from synthetic demo data; only the Agmarknet line is real.)",
+        "live_ask_mandi": "Tell me a mandi (e.g. Ludhiana) to also see the model's predicted price.",
+    },
+    "hi": {
+        "u": "क्विंटल", "km_u": "किमी",
+        "day": "{n} दिन", "days": "{n} दिन", "qty": "{q} क्विंटल",
+        "profit": "शुद्ध मुनाफ़ा", "loss": "शुद्ध घाटा",
+        "disclaimer": "नोट: यह सिर्फ़ अनुमान है, पक्का भाव नहीं।",
+        "synthetic": "(ये आंकड़े डेमो (नकली) डेटा से हैं, असली मंडी भाव नहीं।)",
+        "help": ("मैं बता सकता हूँ कि फसल कहाँ बेचें, मंडी का अनुमानित भाव, शुद्ध मुनाफ़ा और बेचने का सही समय।\n"
+                 "पूछिए: \"अमृतसर से 10 क्विंटल प्याज कहाँ बेचूँ?\""),
+        "generic_err": "माफ़ कीजिए, अभी भाव का डेटा नहीं पढ़ पाया। कृपया फिर से कोशिश करें।",
+        "rate_limit": "बहुत ज़्यादा सवाल आ गए। कृपया एक मिनट रुककर फिर पूछिए।",
+        "empty": "कृपया अपना सवाल लिखिए।",
+        "assume_origin": "(मान लिया है कि आप {origin} से बेच रहे हैं।)",
+        "assume_sell": "(मान लिया है कि आप {mandi} में बेचेंगे।)",
+        "no_options": "माफ़ कीजिए, अभी {crop} बेचने की जानकारी नहीं मिली। डेटा उपलब्ध नहीं है।",
+        "head_from": "**{origin} से {crop}**{qty}",
+        "best_line": ("सबसे अच्छी मंडी: **{mandi}**: अनुमानित भाव {price}/{u} (यहाँ खरीद भाव {buy}/{u}), "
+                      "{km} {km_u}, {days}, {pword} **{profit}/{u}**।"),
+        "total_line": "{qty} के लिए: कुल {pword} लगभग **{amt}**।",
+        "all_loss": "अभी खर्चा निकालकर किसी मंडी में मुनाफ़ा नहीं है, इसलिए पास की मंडी में बेचना बेहतर हो सकता है।",
+        "other_mandis": "दूसरी मंडियाँ:",
+        "other_line": "{mandi}: {price}/{u}, {km} {km_u}, {days}, {pword} {profit}/{u}",
+        "best_time_short": "बेचने का सही समय: {advice}{when}।",
+        "when": " ({date} के आसपास, {mandi} में)",
+        "advice_now": "अभी बेचें", "advice_wait": "{n} दिन रुकें",
+        "bt_head": "**{origin} से {crop} बेचने का सही समय**: {advice}।",
+        "bt_date": "सबसे अच्छी तारीख: {date}, **{mandi}** में।",
+        "bt_profit": "अनुमानित शुद्ध मुनाफ़ा: {amt}/{u}।",
+        "bt_total": "{qty} के लिए: लगभग {amt}।",
+        "no_forecast": "माफ़ कीजिए, अभी {mandi} में {crop} का अनुमानित भाव उपलब्ध नहीं है।",
+        "fc_head": "**{mandi} में {crop} का भाव**",
+        "fc_current": "अभी का भाव: {amt}/{u}।",
+        "fc_forecast": "अनुमानित भाव: **{amt}/{u}** (लगभग {days} बाद)।",
+        "fc_buy": "पंजाब में खरीद भाव: {amt}/{u}।",
+        "profit_err": "माफ़ कीजिए, इस रास्ते का मुनाफ़ा नहीं निकल पाया। कृपया बिक्री मंडी बताइए।",
+        "pc_head": "**{crop}: खरीद {buy}, बिक्री {sell} प्रति {u}, {origin} → {mandi}**",
+        "pc_diff": "भाव का अंतर: {amt}",
+        "pc_transport": "- ढुलाई ({km} {km_u}): {amt}",
+        "pc_fee": "- मंडी शुल्क: {amt}",
+        "pc_loading": "- लदाई/उतराई: {amt}",
+        "pc_shrink": "- सूखने/खराबी का नुकसान: {amt}",
+        "pc_holding": "- रखने का खर्चा ({days}): {amt}",
+        "pc_net": "{pword_cap}: **{amt}/{u}**।",
+        "pm_none": "माफ़ कीजिए, {origin} से {mandi} में {crop} बेचने का डेटा नहीं है।",
+        "pm_line": ("**{crop}: {origin} → {mandi}**: अनुमानित भाव {price}/{u}, {km} {km_u}, {days}, "
+                    "{pword} **{profit}/{u}**।"),
+        "model_err": "माफ़ कीजिए, अभी मॉडल की सटीकता की जानकारी उपलब्ध नहीं है।",
+        "model_head": "**अनुमान लगाने वाला मॉडल: {name}**",
+        "model_rmse": "आम तौर पर गलती (RMSE): लगभग {amt}/{u}।",
+        "model_r2": "R² स्कोर: {r2} (1 के जितना पास, उतना अच्छा)।",
+        "model_mape": "औसत गलती: {p}%।",
+        "model_pick": "पुराने आंकड़ों की जाँच में इसने {p}% बार सबसे अच्छी मंडी चुनी।",
+        "live_err": "माफ़ कीजिए, अभी {crop} का आज का भाव नहीं मिल पाया।",
+        "live_head": "**{crop}: आज का भाव**",
+        "live_head_m": "**{mandi} में {crop}: आज का भाव**",
+        "live_real": "आज का असली भाव (एगमार्कनेट, {date}):",
+        "live_district": "{market}, {mandi} ज़िला",
+        "live_range": " (दायरा {lo} से {hi})",
+        "live_more": "- ...और {n} मंडियाँ।",
+        "live_district_note": "({mandi} शहर की मंडी का आज कोई भाव नहीं है; ये {mandi} ज़िले की दूसरी मंडियाँ हैं।)",
+        "live_missing": "आज कोई असली भाव नहीं: {names}।",
+        "live_none": "आज का असली भाव (एगमार्कनेट): आज हमारी मंडियों में {crop} का कोई भाव नहीं है।",
+        "live_none_m": "आज का असली भाव (एगमार्कनेट): आज {mandi} में {crop} का कोई भाव नहीं है।",
+        "live_api_down": "(एगमार्कनेट सेवा से संपर्क नहीं हो पाया या वह सेट नहीं है।)",
+        "pred_label": "अनुमानित भाव (मॉडल)",
+        "pred_label_demo": "अनुमानित भाव (मॉडल, डेमो डेटा)",
+        "live_pred": "{label}: {amt}/{u} (लगभग {days} बाद)।",
+        "live_pred_synth": "(अनुमानित भाव डेमो डेटा से है; सिर्फ़ एगमार्कनेट वाला भाव असली है।)",
+        "live_ask_mandi": "मॉडल का अनुमानित भाव भी देखने के लिए मंडी का नाम बताइए (जैसे लुधियाना)।",
+    },
+    "pa": {
+        "u": "ਕੁਇੰਟਲ", "km_u": "ਕਿ.ਮੀ.",
+        "day": "{n} ਦਿਨ", "days": "{n} ਦਿਨ", "qty": "{q} ਕੁਇੰਟਲ",
+        "profit": "ਸ਼ੁੱਧ ਮੁਨਾਫ਼ਾ", "loss": "ਸ਼ੁੱਧ ਘਾਟਾ",
+        "disclaimer": "ਨੋਟ: ਇਹ ਸਿਰਫ਼ ਅੰਦਾਜ਼ਾ ਹੈ, ਪੱਕਾ ਭਾਅ ਨਹੀਂ।",
+        "synthetic": "(ਇਹ ਅੰਕੜੇ ਡੈਮੋ (ਨਕਲੀ) ਡਾਟਾ ਤੋਂ ਹਨ, ਅਸਲ ਮੰਡੀ ਭਾਅ ਨਹੀਂ।)",
+        "help": ("ਮੈਂ ਦੱਸ ਸਕਦਾ ਹਾਂ ਕਿ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਣੀ ਹੈ, ਮੰਡੀ ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ, ਸ਼ੁੱਧ ਮੁਨਾਫ਼ਾ ਅਤੇ ਵੇਚਣ ਦਾ ਸਹੀ ਸਮਾਂ।\n"
+                 "ਪੁੱਛੋ: \"ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ 10 ਕੁਇੰਟਲ ਪਿਆਜ਼ ਕਿੱਥੇ ਵੇਚਾਂ?\""),
+        "generic_err": "ਮਾਫ਼ ਕਰਨਾ, ਹੁਣ ਭਾਅ ਦਾ ਡਾਟਾ ਨਹੀਂ ਪੜ੍ਹ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+        "rate_limit": "ਬਹੁਤ ਜ਼ਿਆਦਾ ਸਵਾਲ ਆ ਗਏ। ਕਿਰਪਾ ਕਰਕੇ ਇੱਕ ਮਿੰਟ ਰੁਕ ਕੇ ਮੁੜ ਪੁੱਛੋ।",
+        "empty": "ਕਿਰਪਾ ਕਰਕੇ ਆਪਣਾ ਸਵਾਲ ਲਿਖੋ।",
+        "assume_origin": "(ਮੰਨ ਲਿਆ ਹੈ ਕਿ ਤੁਸੀਂ {origin} ਤੋਂ ਵੇਚ ਰਹੇ ਹੋ।)",
+        "assume_sell": "(ਮੰਨ ਲਿਆ ਹੈ ਕਿ ਤੁਸੀਂ {mandi} ਵਿੱਚ ਵੇਚੋਗੇ।)",
+        "no_options": "ਮਾਫ਼ ਕਰਨਾ, ਹੁਣ {crop} ਵੇਚਣ ਦੀ ਜਾਣਕਾਰੀ ਨਹੀਂ ਮਿਲੀ। ਡਾਟਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
+        "head_from": "**{origin} ਤੋਂ {crop}**{qty}",
+        "best_line": ("ਸਭ ਤੋਂ ਵਧੀਆ ਮੰਡੀ: **{mandi}**: ਅੰਦਾਜ਼ਨ ਭਾਅ {price}/{u} (ਇੱਥੇ ਖ਼ਰੀਦ ਭਾਅ {buy}/{u}), "
+                      "{km} {km_u}, {days}, {pword} **{profit}/{u}**।"),
+        "total_line": "{qty} ਲਈ: ਕੁੱਲ {pword} ਲਗਭਗ **{amt}**।",
+        "all_loss": "ਹੁਣ ਖ਼ਰਚਾ ਕੱਢ ਕੇ ਕਿਸੇ ਮੰਡੀ ਵਿੱਚ ਮੁਨਾਫ਼ਾ ਨਹੀਂ, ਇਸ ਲਈ ਨੇੜੇ ਦੀ ਮੰਡੀ ਵਿੱਚ ਵੇਚਣਾ ਬਿਹਤਰ ਹੋ ਸਕਦਾ ਹੈ।",
+        "other_mandis": "ਹੋਰ ਮੰਡੀਆਂ:",
+        "other_line": "{mandi}: {price}/{u}, {km} {km_u}, {days}, {pword} {profit}/{u}",
+        "best_time_short": "ਵੇਚਣ ਦਾ ਸਹੀ ਸਮਾਂ: {advice}{when}।",
+        "when": " ({date} ਦੇ ਆਸ-ਪਾਸ, {mandi} ਵਿੱਚ)",
+        "advice_now": "ਹੁਣੇ ਵੇਚੋ", "advice_wait": "{n} ਦਿਨ ਰੁਕੋ",
+        "bt_head": "**{origin} ਤੋਂ {crop} ਵੇਚਣ ਦਾ ਸਹੀ ਸਮਾਂ**: {advice}।",
+        "bt_date": "ਸਭ ਤੋਂ ਵਧੀਆ ਤਾਰੀਖ਼: {date}, **{mandi}** ਵਿੱਚ।",
+        "bt_profit": "ਅੰਦਾਜ਼ਨ ਸ਼ੁੱਧ ਮੁਨਾਫ਼ਾ: {amt}/{u}।",
+        "bt_total": "{qty} ਲਈ: ਲਗਭਗ {amt}।",
+        "no_forecast": "ਮਾਫ਼ ਕਰਨਾ, ਹੁਣ {mandi} ਵਿੱਚ {crop} ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ ਉਪਲਬਧ ਨਹੀਂ।",
+        "fc_head": "**{mandi} ਵਿੱਚ {crop} ਦਾ ਭਾਅ**",
+        "fc_current": "ਹੁਣ ਦਾ ਭਾਅ: {amt}/{u}।",
+        "fc_forecast": "ਅੰਦਾਜ਼ਨ ਭਾਅ: **{amt}/{u}** (ਲਗਭਗ {days} ਬਾਅਦ)।",
+        "fc_buy": "ਪੰਜਾਬ ਵਿੱਚ ਖ਼ਰੀਦ ਭਾਅ: {amt}/{u}।",
+        "profit_err": "ਮਾਫ਼ ਕਰਨਾ, ਇਸ ਰਸਤੇ ਦਾ ਮੁਨਾਫ਼ਾ ਨਹੀਂ ਨਿਕਲ ਸਕਿਆ। ਕਿਰਪਾ ਕਰਕੇ ਵਿਕਰੀ ਮੰਡੀ ਦੱਸੋ।",
+        "pc_head": "**{crop}: ਖ਼ਰੀਦ {buy}, ਵਿਕਰੀ {sell} ਪ੍ਰਤੀ {u}, {origin} → {mandi}**",
+        "pc_diff": "ਭਾਅ ਦਾ ਫ਼ਰਕ: {amt}",
+        "pc_transport": "- ਢੋਆ-ਢੁਆਈ ({km} {km_u}): {amt}",
+        "pc_fee": "- ਮੰਡੀ ਫ਼ੀਸ: {amt}",
+        "pc_loading": "- ਲਦਾਈ/ਉਤਰਾਈ: {amt}",
+        "pc_shrink": "- ਸੁੱਕਣ/ਖ਼ਰਾਬੀ ਦਾ ਨੁਕਸਾਨ: {amt}",
+        "pc_holding": "- ਰੱਖਣ ਦਾ ਖ਼ਰਚਾ ({days}): {amt}",
+        "pc_net": "{pword_cap}: **{amt}/{u}**।",
+        "pm_none": "ਮਾਫ਼ ਕਰਨਾ, {origin} ਤੋਂ {mandi} ਵਿੱਚ {crop} ਵੇਚਣ ਦਾ ਡਾਟਾ ਨਹੀਂ ਹੈ।",
+        "pm_line": ("**{crop}: {origin} → {mandi}**: ਅੰਦਾਜ਼ਨ ਭਾਅ {price}/{u}, {km} {km_u}, {days}, "
+                    "{pword} **{profit}/{u}**।"),
+        "model_err": "ਮਾਫ਼ ਕਰਨਾ, ਹੁਣ ਮਾਡਲ ਦੀ ਸ਼ੁੱਧਤਾ ਦੀ ਜਾਣਕਾਰੀ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
+        "model_head": "**ਅੰਦਾਜ਼ਾ ਲਾਉਣ ਵਾਲਾ ਮਾਡਲ: {name}**",
+        "model_rmse": "ਆਮ ਤੌਰ ਤੇ ਗ਼ਲਤੀ (RMSE): ਲਗਭਗ {amt}/{u}।",
+        "model_r2": "R² ਸਕੋਰ: {r2} (1 ਦੇ ਜਿੰਨਾ ਨੇੜੇ, ਓਨਾ ਵਧੀਆ)।",
+        "model_mape": "ਔਸਤ ਗ਼ਲਤੀ: {p}%।",
+        "model_pick": "ਪੁਰਾਣੇ ਅੰਕੜਿਆਂ ਦੀ ਜਾਂਚ ਵਿੱਚ ਇਸ ਨੇ {p}% ਵਾਰ ਸਭ ਤੋਂ ਵਧੀਆ ਮੰਡੀ ਚੁਣੀ।",
+        "live_err": "ਮਾਫ਼ ਕਰਨਾ, ਹੁਣ {crop} ਦਾ ਅੱਜ ਦਾ ਭਾਅ ਨਹੀਂ ਮਿਲ ਸਕਿਆ।",
+        "live_head": "**{crop}: ਅੱਜ ਦਾ ਭਾਅ**",
+        "live_head_m": "**{mandi} ਵਿੱਚ {crop}: ਅੱਜ ਦਾ ਭਾਅ**",
+        "live_real": "ਅੱਜ ਦਾ ਅਸਲ ਭਾਅ (ਐਗਮਾਰਕਨੈੱਟ, {date}):",
+        "live_district": "{market}, {mandi} ਜ਼ਿਲ੍ਹਾ",
+        "live_range": " (ਦਾਇਰਾ {lo} ਤੋਂ {hi})",
+        "live_more": "- ...ਅਤੇ {n} ਹੋਰ ਮੰਡੀਆਂ।",
+        "live_district_note": "({mandi} ਸ਼ਹਿਰ ਦੀ ਮੰਡੀ ਦਾ ਅੱਜ ਕੋਈ ਭਾਅ ਨਹੀਂ; ਇਹ {mandi} ਜ਼ਿਲ੍ਹੇ ਦੀਆਂ ਹੋਰ ਮੰਡੀਆਂ ਹਨ।)",
+        "live_missing": "ਅੱਜ ਕੋਈ ਅਸਲ ਭਾਅ ਨਹੀਂ: {names}।",
+        "live_none": "ਅੱਜ ਦਾ ਅਸਲ ਭਾਅ (ਐਗਮਾਰਕਨੈੱਟ): ਅੱਜ ਸਾਡੀਆਂ ਮੰਡੀਆਂ ਵਿੱਚ {crop} ਦਾ ਕੋਈ ਭਾਅ ਨਹੀਂ।",
+        "live_none_m": "ਅੱਜ ਦਾ ਅਸਲ ਭਾਅ (ਐਗਮਾਰਕਨੈੱਟ): ਅੱਜ {mandi} ਵਿੱਚ {crop} ਦਾ ਕੋਈ ਭਾਅ ਨਹੀਂ।",
+        "live_api_down": "(ਐਗਮਾਰਕਨੈੱਟ ਸੇਵਾ ਨਾਲ ਸੰਪਰਕ ਨਹੀਂ ਹੋ ਸਕਿਆ ਜਾਂ ਉਹ ਸੈੱਟ ਨਹੀਂ ਹੈ।)",
+        "pred_label": "ਅੰਦਾਜ਼ਨ ਭਾਅ (ਮਾਡਲ)",
+        "pred_label_demo": "ਅੰਦਾਜ਼ਨ ਭਾਅ (ਮਾਡਲ, ਡੈਮੋ ਡਾਟਾ)",
+        "live_pred": "{label}: {amt}/{u} (ਲਗਭਗ {days} ਬਾਅਦ)।",
+        "live_pred_synth": "(ਅੰਦਾਜ਼ਨ ਭਾਅ ਡੈਮੋ ਡਾਟਾ ਤੋਂ ਹੈ; ਸਿਰਫ਼ ਐਗਮਾਰਕਨੈੱਟ ਵਾਲਾ ਭਾਅ ਅਸਲ ਹੈ।)",
+        "live_ask_mandi": "ਮਾਡਲ ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ ਵੀ ਵੇਖਣ ਲਈ ਮੰਡੀ ਦਾ ਨਾਂ ਦੱਸੋ (ਜਿਵੇਂ ਲੁਧਿਆਣਾ)।",
+    },
+}
+
+
+def norm_lang(lang) -> str:
+    """Return a supported language code, or the default."""
+    lang = str(lang or "").strip().lower()[:5]
+    return lang if lang in LANGS else DEFAULT_LANG
+
+
+def t(lang: str, key: str, **kw) -> str:
+    """Fill a reply template in `lang` (falls back to English if a key is missing)."""
+    table = TEMPLATES.get(lang) or TEMPLATES["en"]
+    tpl = table.get(key) or TEMPLATES["en"][key]
+    kw.setdefault("u", table["u"])
+    kw.setdefault("km_u", table["km_u"])
+    return tpl.format(**kw)
+
+
+_WAIT_RE = re.compile(r"wait\s+(\d+)\s+days?", re.I)
+
+
+def translate_advice(advice: str, lang: str) -> str:
+    """'Sell now' / 'Wait N days' (best_time_to_sell.py) -> reply language; other text unchanged."""
+    a = (advice or "").strip()
+    if a.lower() == "sell now":
+        return t(lang, "advice_now")
+    m = _WAIT_RE.fullmatch(a)
+    if m:
+        return t(lang, "advice_wait", n=m.group(1))
+    return a

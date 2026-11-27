@@ -6,7 +6,8 @@ OFFLINE rule-based AgriBot: no LLM, no internet.
 Detects crop, quantity (quintal), origin / sell mandi and intent
 (where to sell, price forecast, profit, best time to sell, model accuracy)
 from the farmer's message, calls the existing chat_engine.tool_* functions
-directly and fills a simple English template. Every number in the reply comes
+directly and fills a reply template in the farmer's language (lang_data.py:
+English, Hindi, Punjabi). Every number in the reply comes
 straight from a tool result (or simple arithmetic on it, e.g. total = per-qtl x qty).
 
 Used by llm_provider.py as the last fallback, and always when DEMO_MODE=1.
@@ -16,11 +17,12 @@ import re
 
 from chat_scope import (
     DEFAULT_BUY_MANDI, SUPPORTED_BUY_MANDIS, SUPPORTED_SELL_MANDIS,
-    find_crops, find_mandis, fmt_inr, get_data_source, normalize_text,
+    find_crops, find_mandis, fmt_inr, get_data_source, local_name, normalize_text,
     scope_check, supported_list_text,
 )
+from lang_data import norm_lang, t, translate_advice
 
-DISCLAIMER = "Note: This is a forecast estimate, not a guaranteed price."
+DISCLAIMER = t("en", "disclaimer")
 
 # ── Intent keywords (English, Hinglish, Hindi, Punjabi) ──────────────────────
 _INTENTS = [
@@ -96,7 +98,7 @@ def parse_prices(text: str) -> list:
     return out
 
 
-def parse(message: str, history: list | None = None) -> dict:
+def parse(message: str, history: list | None = None, lang: str = "en") -> dict:
     """Extract crop, quantity, origin/sell mandi and intent from a message."""
     crops = find_crops(message)
     mandis = find_mandis(message)
@@ -118,12 +120,13 @@ def parse(message: str, history: list | None = None) -> dict:
         "mandi": mandis[0] if mandis else None,
         "intent": detect_intent(message),
         "prices": parse_prices(message),
+        "lang": norm_lang(lang),
     }
 
 
 # ── Formatting helpers ───────────────────────────────────────────────────────
-def _days(n) -> str:
-    return f"{n} day" if int(n) == 1 else f"{n} days"
+def _days(n, lang="en") -> str:
+    return t(lang, "day" if int(n) == 1 else "days", n=n)
 
 
 def _money(v) -> str:
@@ -131,82 +134,89 @@ def _money(v) -> str:
     return fmt_inr(v, 0 if v == int(v) else 2)
 
 
-def _profit_word(v) -> str:
-    return "net profit" if float(v) >= 0 else "net LOSS"
+def _profit_word(v, lang="en") -> str:
+    return t(lang, "profit" if float(v) >= 0 else "loss")
 
 
-def _qty_txt(q) -> str:
-    return f"{q:g} quintal"
+def _qty_txt(q, lang="en") -> str:
+    return t(lang, "qty", q=f"{q:g}")
 
 
-def _footer(parts: list) -> str:
+def _n(name, lang) -> str:
+    """Crop / mandi display name in the reply language."""
+    return local_name(name, lang) if name else name
+
+
+def _footer(parts: list, lang="en") -> str:
     if get_data_source() == "synthetic":
-        parts.append("(These numbers come from synthetic demo data, not live mandi prices.)")
-    parts.append(DISCLAIMER)
+        parts.append(t(lang, "synthetic"))
+    parts.append(t(lang, "disclaimer"))
     return "\n".join(parts)
 
 
-def _help_reply() -> str:
-    return (
-        "I can tell you where to sell, expected mandi prices, net profit and the best time to sell.\n"
-        "Try: \"Where should I sell 10 quintal onion from Amritsar?\"\n"
-        + supported_list_text("en")
-    )
+def _help_reply(lang="en") -> str:
+    return t(lang, "help") + "\n" + supported_list_text(lang)
 
 
-# ── Intent handlers ──────────────────────────────────────────────────────────
-def _where_to_sell(p, tools, results):
+def _total_line(per_qtl, qty, lang) -> str:
+    total = round(float(per_qtl) * qty, 2)
+    return t(lang, "total_line", qty=_qty_txt(qty, lang), pword=_profit_word(total, lang),
+             amt=_money(abs(total)))
+
+
+def _recommendations(p, tools, results):
     from chat_engine import tool_get_recommendations
     origin = p["origin_mandi"] or DEFAULT_BUY_MANDI
     res = tool_get_recommendations(p["crop"], origin)
     tools.append("get_recommendations")
     results.append({"tool": "get_recommendations",
                     "args": {"crop": p["crop"], "origin_mandi": origin}, "result": res})
+    return origin, res
+
+
+# ── Intent handlers ──────────────────────────────────────────────────────────
+def _where_to_sell(p, tools, results):
+    L = p["lang"]
+    origin, res = _recommendations(p, tools, results)
     if "error" in res or not res.get("options"):
-        return f"Sorry, I could not find selling options for {p['crop']} right now. Data is not available."
+        return t(L, "no_options", crop=_n(p["crop"], L))
 
     opts = res["options"]
     best = opts[0]
     qty = p["quantity_qtl"]
     lines = []
     if p["origin_assumed"]:
-        lines.append(f"(Assuming you are selling from {origin}.)")
-    head = f"**{p['crop']} from {origin}**" + (f" ({_qty_txt(qty)})" if qty else "")
-    lines.append(head)
-    lines.append(
-        f"Best mandi: **{best['sell_at']}**: expected price {_money(best['forecast_price_rs_qtl'])}/qtl "
-        f"(buy price here {_money(best['buy_price_rs_qtl'])}/qtl), {best['distance_km']} km, "
-        f"{_days(best['days_held'])}, {_profit_word(best['net_profit_per_qtl'])} "
-        f"**{_money(abs(best['net_profit_per_qtl']))}/qtl**."
-    )
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
+    lines.append(t(L, "head_from", crop=_n(p["crop"], L), origin=_n(origin, L),
+                   qty=f" ({_qty_txt(qty, L)})" if qty else ""))
+    lines.append(t(L, "best_line", mandi=_n(best["sell_at"], L),
+                   price=_money(best["forecast_price_rs_qtl"]), buy=_money(best["buy_price_rs_qtl"]),
+                   km=best["distance_km"], days=_days(best["days_held"], L),
+                   pword=_profit_word(best["net_profit_per_qtl"], L),
+                   profit=_money(abs(best["net_profit_per_qtl"]))))
     if qty:
-        total = round(best["net_profit_per_qtl"] * qty, 2)
-        lines.append(f"For {_qty_txt(qty)}: total {_profit_word(total)} about **{_money(abs(total))}**.")
+        lines.append(_total_line(best["net_profit_per_qtl"], qty, L))
     if best["net_profit_per_qtl"] < 0:
-        lines.append("No mandi gives a profit after costs right now, so selling locally may be better.")
+        lines.append(t(L, "all_loss"))
     if len(opts) > 1:
-        lines.append("Other mandis:")
+        lines.append(t(L, "other_mandis"))
         for o in opts[1:]:
-            lines.append(
-                f"- {o['sell_at']}: {_money(o['forecast_price_rs_qtl'])}/qtl, {o['distance_km']} km, "
-                f"{_days(o['days_held'])}, {_profit_word(o['net_profit_per_qtl'])} "
-                f"{_money(abs(o['net_profit_per_qtl']))}/qtl"
-            )
+            lines.append("- " + t(L, "other_line", mandi=_n(o["sell_at"], L),
+                                  price=_money(o["forecast_price_rs_qtl"]), km=o["distance_km"],
+                                  days=_days(o["days_held"], L),
+                                  pword=_profit_word(o["net_profit_per_qtl"], L),
+                                  profit=_money(abs(o["net_profit_per_qtl"]))))
     bt = res.get("best_time_to_sell")
     if bt and bt.get("advice"):
-        lines.append(f"Best time to sell: {bt['advice']}"
-                     + (f" (around {bt['best_sell_date']} at {bt['best_sell_mandi']})" if bt.get("best_sell_date") else "")
-                     + ".")
-    return _footer(lines)
+        when = (t(L, "when", date=bt["best_sell_date"], mandi=_n(bt.get("best_sell_mandi", ""), L))
+                if bt.get("best_sell_date") else "")
+        lines.append(t(L, "best_time_short", advice=translate_advice(bt["advice"], L), when=when))
+    return _footer(lines, L)
 
 
 def _best_time(p, tools, results):
-    from chat_engine import tool_get_recommendations
-    origin = p["origin_mandi"] or DEFAULT_BUY_MANDI
-    res = tool_get_recommendations(p["crop"], origin)
-    tools.append("get_recommendations")
-    results.append({"tool": "get_recommendations",
-                    "args": {"crop": p["crop"], "origin_mandi": origin}, "result": res})
+    L = p["lang"]
+    origin, res = _recommendations(p, tools, results)
     bt = res.get("best_time_to_sell") if isinstance(res, dict) else None
     if not bt or not bt.get("advice"):
         # Timing table missing: fall back to the plain where-to-sell answer.
@@ -215,19 +225,21 @@ def _best_time(p, tools, results):
         return _where_to_sell(p, tools, results)
     lines = []
     if p["origin_assumed"]:
-        lines.append(f"(Assuming you are selling from {origin}.)")
-    lines.append(f"**Best time to sell {p['crop']} from {origin}**: {bt['advice']}.")
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
+    lines.append(t(L, "bt_head", crop=_n(p["crop"], L), origin=_n(origin, L),
+                   advice=translate_advice(bt["advice"], L)))
     if bt.get("best_sell_date"):
-        lines.append(f"Best date: {bt['best_sell_date']} at **{bt.get('best_sell_mandi', '')}**.")
+        lines.append(t(L, "bt_date", date=bt["best_sell_date"], mandi=_n(bt.get("best_sell_mandi", ""), L)))
     if bt.get("expected_profit") not in (None, ""):
-        lines.append(f"Expected net profit: {_money(bt['expected_profit'])}/qtl.")
+        lines.append(t(L, "bt_profit", amt=_money(bt["expected_profit"])))
         if p["quantity_qtl"]:
             total = round(float(bt["expected_profit"]) * p["quantity_qtl"], 2)
-            lines.append(f"For {_qty_txt(p['quantity_qtl'])}: about {_money(total)}.")
-    return _footer(lines)
+            lines.append(t(L, "bt_total", qty=_qty_txt(p["quantity_qtl"], L), amt=_money(total)))
+    return _footer(lines, L)
 
 
 def _forecast(p, tools, results):
+    L = p["lang"]
     if not p["sell_mandi"]:
         return _where_to_sell(p, tools, results)
     from chat_engine import tool_get_price_forecast
@@ -235,19 +247,21 @@ def _forecast(p, tools, results):
     tools.append("get_price_forecast")
     results.append({"tool": "get_price_forecast",
                     "args": {"crop": p["crop"], "mandi": p["sell_mandi"]}, "result": res})
+    crop, mandi = _n(p["crop"], L), _n(p["sell_mandi"], L)
     if "error" in res:
-        return f"Sorry, no price forecast is available for {p['crop']} in {p['sell_mandi']} right now."
-    lines = [f"**{p['crop']} price in {p['sell_mandi']}**"]
+        return t(L, "no_forecast", crop=crop, mandi=mandi)
+    lines = [t(L, "fc_head", crop=crop, mandi=mandi)]
     if "current_price_rs_qtl" in res:
-        lines.append(f"Current price: {_money(res['current_price_rs_qtl'])}/qtl.")
-    lines.append(f"Forecast price: **{_money(res['forecast_price_rs_qtl'])}/qtl** "
-                 f"(about {_days(res.get('days_ahead', 3))} ahead).")
+        lines.append(t(L, "fc_current", amt=_money(res["current_price_rs_qtl"])))
+    lines.append(t(L, "fc_forecast", amt=_money(res["forecast_price_rs_qtl"]),
+                   days=_days(res.get("days_ahead", 3), L)))
     if "buy_price_rs_qtl" in res:
-        lines.append(f"Buy price in Punjab: {_money(res['buy_price_rs_qtl'])}/qtl.")
-    return _footer(lines)
+        lines.append(t(L, "fc_buy", amt=_money(res["buy_price_rs_qtl"])))
+    return _footer(lines, L)
 
 
 def _profit(p, tools, results):
+    L = p["lang"]
     prices = p["prices"]
     if len(prices) < 2:
         # No buy/sell prices given: the recommendation table already has net profit.
@@ -263,115 +277,119 @@ def _profit(p, tools, results):
     tools.append("calculate_profit")
     results.append({"tool": "calculate_profit", "args": args, "result": res})
     if "error" in res:
-        return "Sorry, I could not calculate the profit for that route. Please tell me the sell mandi."
+        return t(L, "profit_err")
     lines = []
     if p["origin_assumed"]:
-        lines.append(f"(Assuming you are selling from {origin}.)")
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
     if not p["sell_mandi"]:
-        lines.append(f"(Assuming you sell in {sell_mandi}.)")
+        lines.append(t(L, "assume_sell", mandi=_n(sell_mandi, L)))
+    pword = _profit_word(res["net_profit_per_qtl"], L)
     lines += [
-        f"**{p['crop']}: buy {_money(res['buy_price'])}, sell {_money(res['sell_price'])} per qtl, "
-        f"{origin} → {res['sell_mandi']}**",
-        f"Price difference: {_money(res['revenue_per_qtl'])}",
-        f"- Transport ({res['distance_km']:g} km): {_money(res['transport_cost'])}",
-        f"- Mandi fee: {_money(res['mandi_fee'])}",
-        f"- Loading/unloading: {_money(res['loading_unloading_cost'])}",
-        f"- Shrinkage loss: {_money(res['shrinkage_loss'])}",
-        f"- Holding ({_days(res['days_held'])}): {_money(res['holding_cost'])}",
-        f"{_profit_word(res['net_profit_per_qtl']).capitalize()}: **{_money(abs(res['net_profit_per_qtl']))}/qtl**.",
+        t(L, "pc_head", crop=_n(p["crop"], L), buy=_money(res["buy_price"]), sell=_money(res["sell_price"]),
+          origin=_n(origin, L), mandi=_n(res["sell_mandi"], L)),
+        t(L, "pc_diff", amt=_money(res["revenue_per_qtl"])),
+        t(L, "pc_transport", km=f"{res['distance_km']:g}", amt=_money(res["transport_cost"])),
+        t(L, "pc_fee", amt=_money(res["mandi_fee"])),
+        t(L, "pc_loading", amt=_money(res["loading_unloading_cost"])),
+        t(L, "pc_shrink", amt=_money(res["shrinkage_loss"])),
+        t(L, "pc_holding", days=_days(res["days_held"], L), amt=_money(res["holding_cost"])),
+        t(L, "pc_net", pword_cap=pword[:1].upper() + pword[1:],
+          amt=_money(abs(res["net_profit_per_qtl"]))),
     ]
     if p["quantity_qtl"]:
-        total = round(res["net_profit_per_qtl"] * p["quantity_qtl"], 2)
-        lines.append(f"For {_qty_txt(p['quantity_qtl'])}: total {_profit_word(total)} about **{_money(abs(total))}**.")
-    return _footer(lines)
+        lines.append(_total_line(res["net_profit_per_qtl"], p["quantity_qtl"], L))
+    return _footer(lines, L)
 
 
 def _profit_for_mandi(p, tools, results):
-    from chat_engine import tool_get_recommendations
-    origin = p["origin_mandi"] or DEFAULT_BUY_MANDI
-    res = tool_get_recommendations(p["crop"], origin)
-    tools.append("get_recommendations")
-    results.append({"tool": "get_recommendations",
-                    "args": {"crop": p["crop"], "origin_mandi": origin}, "result": res})
+    L = p["lang"]
+    origin, res = _recommendations(p, tools, results)
     opt = next((o for o in res.get("options", []) if o["sell_at"] == p["sell_mandi"]), None)
     if not opt:
-        return f"Sorry, I have no data for selling {p['crop']} from {origin} in {p['sell_mandi']}."
+        return t(L, "pm_none", crop=_n(p["crop"], L), origin=_n(origin, L), mandi=_n(p["sell_mandi"], L))
     lines = []
     if p["origin_assumed"]:
-        lines.append(f"(Assuming you are selling from {origin}.)")
-    lines.append(
-        f"**{p['crop']}: {origin} → {opt['sell_at']}**: expected price {_money(opt['forecast_price_rs_qtl'])}/qtl, "
-        f"{opt['distance_km']} km, {_days(opt['days_held'])}, {_profit_word(opt['net_profit_per_qtl'])} "
-        f"**{_money(abs(opt['net_profit_per_qtl']))}/qtl**."
-    )
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
+    lines.append(t(L, "pm_line", crop=_n(p["crop"], L), origin=_n(origin, L), mandi=_n(opt["sell_at"], L),
+                   price=_money(opt["forecast_price_rs_qtl"]), km=opt["distance_km"],
+                   days=_days(opt["days_held"], L), pword=_profit_word(opt["net_profit_per_qtl"], L),
+                   profit=_money(abs(opt["net_profit_per_qtl"]))))
     if p["quantity_qtl"]:
-        total = round(opt["net_profit_per_qtl"] * p["quantity_qtl"], 2)
-        lines.append(f"For {_qty_txt(p['quantity_qtl'])}: total {_profit_word(total)} about **{_money(abs(total))}**.")
-    return _footer(lines)
+        lines.append(_total_line(opt["net_profit_per_qtl"], p["quantity_qtl"], L))
+    return _footer(lines, L)
 
 
 def _model_info(p, tools, results):
+    L = p["lang"]
     from chat_engine import tool_get_model_info
     res = tool_get_model_info()
     tools.append("get_model_info")
     results.append({"tool": "get_model_info", "args": {}, "result": res})
     if "error" in res:
-        return "Sorry, model accuracy information is not available right now."
+        return t(L, "model_err")
+    try:
+        rmse = _money(res["rmse_rs_qtl"])
+    except (TypeError, ValueError):
+        rmse = f"₹{res['rmse_rs_qtl']}"
     lines = [
-        f"**Prediction model: {res['best_model']}**",
-        f"Typical error (RMSE): about ₹{res['rmse_rs_qtl']}/qtl.",
-        f"R² score: {res['r2_score']} (closer to 1 is better).",
+        t(L, "model_head", name=res["best_model"]),
+        t(L, "model_rmse", amt=rmse),
+        t(L, "model_r2", r2=res["r2_score"]),
     ]
     if res.get("mape_pct") not in (None, "", "N/A"):
-        lines.append(f"Average error: {res['mape_pct']}%.")
+        lines.append(t(L, "model_mape", p=res["mape_pct"]))
     if res.get("pick_accuracy_pct") not in (None, "", "N/A"):
-        lines.append(f"It picked the best mandi {res['pick_accuracy_pct']}% of the time in backtests.")
-    return _footer(lines)
+        lines.append(t(L, "model_pick", p=res["pick_accuracy_pct"]))
+    return _footer(lines, L)
 
 
 def _live_price(p, tools, results):
+    L = p["lang"]
     from chat_engine import tool_get_live_price
     mandi = p["mandi"]
     args = {"crop": p["crop"]} | ({"mandi": mandi} if mandi else {})
     res = tool_get_live_price(**args)
     tools.append("get_live_price")
     results.append({"tool": "get_live_price", "args": args, "result": res})
+    crop = _n(p["crop"], L)
     if "error" in res:
-        return f"Sorry, I could not look up today's price for {p['crop']} right now."
+        return t(L, "live_err", crop=crop)
 
     live = res.get("live", {})
-    where = f" in {mandi}" if mandi else ""
-    lines = [f"**{p['crop']}{where}: today's price**"]
+    lm = _n(mandi, L) if mandi else None
+    lines = [t(L, "live_head_m", crop=crop, mandi=lm) if mandi else t(L, "live_head", crop=crop)]
     if live.get("available"):
-        lines.append(f"Today's real price (Agmarknet, {live['arrival_date']}):")
+        lines.append(t(L, "live_real", date=live["arrival_date"]))
         rows = live["prices"]
         for r in rows[:8]:
-            place = r["market"] if r["main_market"] else f"{r['market']}, {r['mandi']} district"
+            place = (r["market"] if r["main_market"]
+                     else t(L, "live_district", market=r["market"], mandi=_n(r["mandi"], L)))
             if not mandi:
-                place = f"{r['mandi']}: {place}"
+                place = f"{_n(r['mandi'], L)}: {place}"
             rng = ("" if r["min_price_rs_qtl"] == r["max_price_rs_qtl"] else
-                   f" (range {_money(r['min_price_rs_qtl'])} to {_money(r['max_price_rs_qtl'])})")
-            lines.append(f"- {place}: **{_money(r['modal_price_rs_qtl'])}/qtl**{rng}")
+                   t(L, "live_range", lo=_money(r["min_price_rs_qtl"]), hi=_money(r["max_price_rs_qtl"])))
+            lines.append(f"- {place}: **{_money(r['modal_price_rs_qtl'])}/{t(L, 'u')}**{rng}")
         if len(rows) > 8:
-            lines.append(f"- ...and {len(rows) - 8} more markets.")
+            lines.append(t(L, "live_more", n=len(rows) - 8))
         if mandi and not any(r["main_market"] for r in rows):
-            lines.append(f"({mandi} town market has no entry today; these are other markets in {mandi} district.)")
+            lines.append(t(L, "live_district_note", mandi=lm))
         if not mandi and live.get("mandis_without_data"):
-            lines.append("No live price today: " + ", ".join(live["mandis_without_data"]) + ".")
+            lines.append(t(L, "live_missing", names=", ".join(_n(m, L) for m in live["mandis_without_data"])))
     else:
-        lines.append(f"Today's real price (Agmarknet): no live price for {p['crop']}{where or ' in our mandis'} today.")
+        lines.append(t(L, "live_none_m", crop=crop, mandi=lm) if mandi else t(L, "live_none", crop=crop))
         if live.get("api_ok") is False:
-            lines.append("(The Agmarknet service could not be reached or is not configured.)")
+            lines.append(t(L, "live_api_down"))
 
     pred = res.get("predicted")
     if pred and pred.get("forecast_price_rs_qtl") is not None:
-        lines.append(f"{pred['label']}: {_money(pred['forecast_price_rs_qtl'])}/qtl "
-                     f"(about {_days(pred.get('days_ahead', 3))} ahead).")
+        label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
+        lines.append(t(L, "live_pred", label=label, amt=_money(pred["forecast_price_rs_qtl"]),
+                       days=_days(pred.get("days_ahead", 3), L)))
         if pred.get("data_source") == "synthetic":
-            lines.append("(The predicted price comes from synthetic demo data; only the Agmarknet line is real.)")
-        lines.append(DISCLAIMER)
+            lines.append(t(L, "live_pred_synth"))
+        lines.append(t(L, "disclaimer"))
     elif not mandi:
-        lines.append("Tell me a mandi (e.g. Ludhiana) to also see the model's predicted price.")
+        lines.append(t(L, "live_ask_mandi"))
     return "\n".join(lines)
 
 
@@ -387,25 +405,26 @@ _HANDLERS = {
 
 def answer(message: str, history: list | None = None, lang: str = "en") -> dict:
     """
-    Answer a farmer's message without any LLM.
+    Answer a farmer's message without any LLM, in `lang` ('en' | 'hi' | 'pa').
 
     Returns {"reply", "tools_used", "tool_results", "parsed"}.
     """
+    lang = norm_lang(lang)
     tools, results = [], []
     scoped = scope_check(message, lang)
     if scoped:
         return {"reply": scoped, "tools_used": [], "tool_results": [], "parsed": {}}
 
-    p = parse(message, history)
+    p = parse(message, history, lang)
     if p["intent"] == "model_info":
         reply = _model_info(p, tools, results)
     elif not p["crop"]:
-        reply = _help_reply()
+        reply = _help_reply(lang)
     else:
         try:
             reply = _HANDLERS[p["intent"]](p, tools, results)
         except Exception as e:  # never let the offline bot crash the chat
             import logging
             logging.exception(f"offline_bot handler failed: {e}")
-            reply = "Sorry, I could not read the price data right now. Please try again."
+            reply = t(lang, "generic_err")
     return {"reply": reply, "tools_used": tools, "tool_results": results, "parsed": p}
