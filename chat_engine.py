@@ -1,9 +1,10 @@
-# ── Chat engine for AgriArbitrage AI Assistant (Groq LLM) ───────────────────
+# ── Chat engine for AgriArbitrage AI Assistant ──────────────────────────────
 """
 chat_engine.py
 ==============
-Wraps existing project logic (CSV data, profit formula) into 4 LLM tools,
-runs the Groq tool-use loop, and returns a reply + list of tools used.
+Wraps existing project logic (CSV data, profit formula) into 4 LLM tools and
+answers through the provider chain in llm_provider.py
+(Gemini -> Groq -> offline rule-based), returning a reply + list of tools used.
 
 Imported and called by dashboard.py at the POST /api/chat endpoint.
 """
@@ -26,9 +27,7 @@ try:
 except ImportError:
     pass   # dotenv not installed; rely on the env variable being set externally
 
-# ── Config (change model here only) ─────────────────────────────────────────
-GROQ_MODEL        = "openai/gpt-oss-120b"   # current Groq model supporting function calling
-MAX_TOOL_ROUNDS   = 5
+# ── Config (provider models live in llm_provider.py) ─────────────────────────
 MAX_MSG_CHARS     = 500
 MAX_HISTORY_MSGS  = 10
 
@@ -355,11 +354,11 @@ TOOL_DEFS = [
                 "properties": {
                     "crop": {
                         "type": "string",
-                        "description": "Crop name, e.g. Tomato, Garlic, Wheat, Onion, Potato, Rice"
+                        "description": "Crop name: Potato, Onion, Tomato or Wheat"
                     },
                     "origin_mandi": {
                         "type": "string",
-                        "description": "Origin mandi where farmer buys or holds, e.g. Amritsar (default: Amritsar)"
+                        "description": "Origin mandi in Punjab: Amritsar, Jalandhar, Ludhiana or Phagwara (default: Amritsar)"
                     }
                 },
                 "required": ["crop"]
@@ -379,13 +378,13 @@ TOOL_DEFS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "crop":        {"type": "string", "description": "Crop name, e.g. Tomato, Onion, Garlic"},
+                    "crop":        {"type": "string", "description": "Crop name: Potato, Onion, Tomato or Wheat"},
                     "buy_price":   {"type": "number", "description": "Purchase price Rs/quintal"},
                     "sell_price":  {"type": "number", "description": "Expected sell price Rs/quintal"},
                     "distance_km": {"type": "number", "description": "Road distance in km (looked up via get_recommendations or provided)"},
                     "days_held":   {"type": "integer", "description": "Days held/transit (looked up via get_recommendations or provided)"},
                     "origin_mandi":{"type": "string", "description": "Origin mandi, defaults to Amritsar if not specified"},
-                    "sell_mandi":  {"type": "string", "description": "Destination mandi (e.g. Delhi), used to auto-lookup distance and days if not provided"}
+                    "sell_mandi":  {"type": "string", "description": "Destination mandi (Delhi, Chandigarh or Jaipur), used to auto-lookup distance and days if not provided"}
                 },
                 "required": ["crop", "buy_price", "sell_price"]
             }
@@ -403,7 +402,7 @@ TOOL_DEFS = [
                 "type": "object",
                 "properties": {
                     "crop":  {"type": "string", "description": "Crop name"},
-                    "mandi": {"type": "string", "description": "Destination mandi, e.g. Delhi, Mumbai"}
+                    "mandi": {"type": "string", "description": "Destination mandi: Delhi, Chandigarh or Jaipur"}
                 },
                 "required": ["crop", "mandi"]
             }
@@ -458,7 +457,7 @@ STRICT RULES:
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-#  MAIN ENTRY POINT (Groq Tool-Use Loop)
+#  MAIN ENTRY POINT (provider chain via llm_provider.py)
 # ════════════════════════════════════════════════════════════════════════════════
 
 def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> dict:
@@ -473,8 +472,12 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
     Returns
     -------
     dict with keys:
-      "reply"      : str  — assistant's final text
-      "tools_used" : list[str] — tool names that were called
+      "reply"        : str  — assistant's final text
+      "tools_used"   : list[str] — tool names that were called
+      "tool_results" : list[dict] — {"tool", "args", "result"} raw tool JSON (for cards)
+      "provider"     : "gemini" | "groq" | "offline" | "scope"
+      "lang"         : "en" | "hi" | "pa" (detected from script)
+      "data_source"  : "real" | "synthetic" | "unknown"
     """
     # ── Rate limit ────────────────────────────────────────────────────────────
     if not check_rate_limit(client_ip):
@@ -492,139 +495,36 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown") -> d
         if role in ("user", "assistant") and isinstance(content, str):
             safe_history.append({"role": role, "content": content})
 
-    # ── Check API key ─────────────────────────────────────────────────────────
-    api_key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not api_key:
-        logging.error("GROQ_API_KEY is not set.")
-        return {
-            "reply": "Chat assistant is not configured. Add GROQ_API_KEY to the .env file and restart the server.",
-            "tools_used": [],
-        }
+    # ── Language + supported scope (config.py crops/mandis only) ─────────────
+    from chat_scope import detect_lang, get_data_source, scope_check
+    lang = detect_lang(message)
+    data_source = get_data_source()
+    scoped = scope_check(message, lang)
+    if scoped:
+        logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
+        return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
+                "lang": lang, "data_source": data_source}
 
-    # ── Import Groq SDK ───────────────────────────────────────────────────────
-    try:
-        import groq
-    except ImportError:
-        logging.error("The 'groq' package is not installed.")
-        return {
-            "reply": "The 'groq' package is not installed. Run: pip install groq",
-            "tools_used": [],
-        }
-
-    try:
-        client = groq.Groq(api_key=api_key)
-    except Exception as e:
-        logging.error(f"Failed to initialize Groq client: {e}")
-        return {
-            "reply": "Sorry, there was an error initializing the AI service. Please check your configuration.",
-            "tools_used": [],
-        }
-
-    # Build messages list with system prompt
+    # ── Provider chain: Gemini -> Groq -> offline rule-based (llm_provider.py) ──
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(safe_history)
     messages.append({"role": "user", "content": message})
 
-    tools_used: list[str] = []
+    try:
+        from llm_provider import chat_with_tools
+        out = chat_with_tools(messages, TOOL_DEFS, lang=lang, tool_fn=TOOL_FN)
+    except Exception as e:  # last-resort guard: the chat must always answer
+        logging.exception(f"Provider layer failed: {e}")
+        import offline_bot
+        o = offline_bot.answer(message, safe_history, lang)
+        out = {"reply": o["reply"], "tools_used": o["tools_used"],
+               "tool_results": o["tool_results"], "provider": "offline"}
 
-    # ── Tool-use loop (max 5 rounds) ─────────────────────────────────────────
-    for round_num in range(MAX_TOOL_ROUNDS):
-        try:
-            response = client.chat.completions.create(
-                model=GROQ_MODEL,
-                messages=messages,
-                tools=TOOL_DEFS,
-                tool_choice="auto",
-                max_tokens=1024,
-                temperature=0.2,
-            )
-        except groq.AuthenticationError:
-            logging.error("GROQ_API_KEY is invalid or unauthorized.")
-            return {
-                "reply": "Invalid GROQ_API_KEY. Please check your .env file and restart the server.",
-                "tools_used": [],
-            }
-        except groq.RateLimitError:
-            logging.warning("Groq rate limit (429) hit.")
-            return {
-                "reply": "Too many requests, please wait a minute and try again.",
-                "tools_used": [],
-            }
-        except groq.APIError as e:
-            logging.error(f"Groq API error: {e}")
-            if getattr(e, "status_code", None) == 429:
-                return {
-                    "reply": "Too many requests, please wait a minute and try again.",
-                    "tools_used": [],
-                }
-            return {
-                "reply": "Sorry, there was an error reaching the AI service. Please try again.",
-                "tools_used": [],
-            }
-        except Exception as e:
-            logging.error(f"Unexpected error calling Groq API: {e}")
-            return {
-                "reply": "Sorry, something went wrong while answering. Please try again.",
-                "tools_used": [],
-            }
-
-        choice = response.choices[0]
-        response_msg = choice.message
-
-        # Check if the model requested any tool calls
-        if not response_msg.tool_calls:
-            final_text = response_msg.content or ""
-            return {"reply": final_text.strip(), "tools_used": tools_used}
-
-        # Model called one or more tools: serialize assistant message
-        assistant_turn = {
-            "role": "assistant",
-            "content": response_msg.content or "",
-            "tool_calls": [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    }
-                }
-                for tc in response_msg.tool_calls
-            ]
-        }
-        messages.append(assistant_turn)
-
-        # Execute each requested tool and append tool result
-        for tc in response_msg.tool_calls:
-            fn_name = tc.function.name
-            tools_used.append(fn_name)
-
-            try:
-                fn_args = json.loads(tc.function.arguments or "{}")
-            except Exception:
-                fn_args = {}
-
-            fn = TOOL_FN.get(fn_name)
-            if fn is None:
-                tool_output = {"error": f"Unknown tool '{fn_name}'"}
-            else:
-                try:
-                    tool_output = fn(**fn_args)
-                except TypeError as e:
-                    tool_output = {"error": f"Bad arguments for tool '{fn_name}': {e}"}
-                except Exception as e:
-                    logging.error(f"Error in tool '{fn_name}': {e}")
-                    tool_output = {"error": f"Tool execution error: {str(e)}"}
-
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tc.id,
-                "name": fn_name,
-                "content": json.dumps(tool_output),
-            })
-
-    # If exceeded MAX_TOOL_ROUNDS
     return {
-        "reply": "I needed too many steps to answer this question. Please try rephrasing it.",
-        "tools_used": tools_used,
+        "reply":        out.get("reply", ""),
+        "tools_used":   out.get("tools_used", []),
+        "tool_results": out.get("tool_results", []),
+        "provider":     out.get("provider", "offline"),
+        "lang":         lang,
+        "data_source":  data_source,
     }

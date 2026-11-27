@@ -12,7 +12,7 @@ Features:
 - More graphs (price trends, mandi comparison)
 - Responsive mobile layout
 - Profit calculator
-- AI Chat Assistant (Groq via POST /api/chat)
+- AI Chat Assistant (Gemini -> Groq -> offline via POST /api/chat; GET /api/health)
 """
 import csv
 import json
@@ -1086,6 +1086,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json(read_csv(name))
             return
 
+        if path == "/api/health":
+            try:
+                from llm_provider import health
+                info = health()
+            except Exception as e:
+                logging.error(f"/api/health error: {e}")
+                info = {"status": "degraded", "error": str(e),
+                        "configured_providers": ["offline"], "active_provider": "offline"}
+            info["chat_enabled"] = CHAT_ENABLED
+            self.send_json(info)
+            return
+
         if path == "/api/files":
             files = sorted(item.name for item in RESULTS_DIR.iterdir() if item.is_file()) \
                     if RESULTS_DIR.exists() else []
@@ -1214,6 +1226,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 logging.error(f"/api/chat error: {e}")
                 result = {"reply": "Sorry, something went wrong. Please try again.", "tools_used": []}
+            result.setdefault("provider", "none")
+            logging.info(f"/api/chat answered by provider={result.get('provider')} "
+                         f"tools={result.get('tools_used')}")
 
             self.send_json(result)
             return
