@@ -282,7 +282,7 @@ def canonical_hint(message: str) -> str:
             + ". Use these exact English names in tool calls.]")
 
 
-_MONEY_KEY_RE = re.compile(r"price|profit|cost|fee|loss|revenue|rmse", re.I)
+_MONEY_KEY_RE = re.compile(r"price|profit|cost|fee|loss|revenue|rmse|net|_rs(_|$)", re.I)
 
 
 def add_inr_fields(obj):

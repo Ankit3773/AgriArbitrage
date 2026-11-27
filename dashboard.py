@@ -921,6 +921,7 @@ def page_html():
     }
     .ac-badge.demo { background: #fff3e0; color: #e65100; border: 1px solid #ffcc80; }
     .ac-badge.real { background: #e8f5e9; color: #1b5e20; border: 1px solid #a5d6a7; }
+    .ac-row.gap { background: #fff8e1; color: #6d4c00; border-radius: 6px; padding: 6px 8px; }
     .ac-best {
       margin-top: 10px; padding: 10px 12px; border-radius: 12px;
       background: var(--green2); color: white;
@@ -1101,7 +1102,10 @@ def page_html():
            compare: 'Top 3 mandis (net profit / quintal)', local: 'Price in {mandi} now',
            local_fc: 'forecast {amt}', your_pick: 'You asked about {mandi}', badge_demo: 'Demo data',
            badge_real: 'Live Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
-           km: 'km', per_q: '/qtl'},
+           km: 'km', per_q: '/qtl', badge_live: 'Live Agmarknet · {date}', live_price: "Today's price",
+           range: 'range', no_price: 'No price today', not_reached: 'Agmarknet did not respond', prediction: 'Prediction (demo data)',
+           prediction_real: 'Prediction (model)', net_today: 'You get / quintal',
+           total_today: 'In hand for {q} quintal', compare_live: 'Top 3 today (you get / quintal)'},
     farmer_btn: '👨‍🌾 Farmer mode', farmer_title: 'Quick advice: pick crop, quantity, mandi',
     form_crop: 'Crop', form_qty: 'Quantity (quintal)', form_origin: 'Your mandi',
     form_go: 'Show best mandi', form_cancel: 'Cancel',
@@ -1365,7 +1369,8 @@ def page_html():
     if (card.quantity_qtl) title += ' · ' + fill(CL('for_qty'), {q: qtyText(card.quantity_qtl)});
     title += ' · ' + fill(CL('from'), {origin: card.origin_label});
     head.appendChild(el('div', 'ac-title', title));
-    if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
+    if (card.live) head.appendChild(el('span', 'ac-badge real', fill(CL('badge_live'), {date: card.live_date})));
+    else if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
     else if (card.data_source === 'real') head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
     box.appendChild(head);
 
@@ -1378,20 +1383,48 @@ def page_html():
     const nums = el('div', 'ac-nums');
     const n1 = el('div');
     n1.appendChild(el('div', 'ac-v', unsign(b.net_profit_per_qtl_inr)));
-    n1.appendChild(el('div', 'ac-l', CL(loss ? 'net_loss_per_qtl' : 'net_per_qtl')));
+    n1.appendChild(el('div', 'ac-l', card.live ? CL('net_today') : CL(loss ? 'net_loss_per_qtl' : 'net_per_qtl')));
     nums.appendChild(n1);
     if (card.quantity_qtl && b.total_profit_inr) {
       const n2 = el('div');
       n2.appendChild(el('div', 'ac-v', unsign(b.total_profit_inr)));
-      n2.appendChild(el('div', 'ac-l', fill(CL(Number(b.total_profit) < 0 ? 'total_loss' : 'total'),
+      n2.appendChild(el('div', 'ac-l', fill(CL(card.live ? 'total_today' : (Number(b.total_profit) < 0 ? 'total_loss' : 'total')),
                                             {q: qtyText(card.quantity_qtl)})));
       nums.appendChild(n2);
     }
     best.appendChild(nums);
-    best.appendChild(el('div', 'ac-facts',
-      CL('sell_price') + ' ' + b.forecast_price_inr + CL('per_q') + ' · ' +
-      b.distance_km + ' ' + CL('km') + ' · ' + b.days_held + ' ' + CL('days')));
+    if (card.live) {
+      best.appendChild(el('div', 'ac-facts',
+        CL('live_price') + ' ' + b.live_price_inr + CL('per_q') + ' (' + CL('range') + ' ' +
+        b.range_min_inr + '–' + b.range_max_inr + ') · ' + b.distance_km + ' ' + CL('km')));
+    } else {
+      best.appendChild(el('div', 'ac-facts',
+        CL('sell_price') + ' ' + b.forecast_price_inr + CL('per_q') + ' · ' +
+        b.distance_km + ' ' + CL('km') + ' · ' + b.days_held + ' ' + CL('days')));
+    }
     box.appendChild(best);
+
+    // Live card: mandis with no Agmarknet price today, the model's prediction, the gap note
+    if (card.live && card.no_price_today && card.no_price_today.length) {
+      const r = el('div', 'ac-row');
+      r.appendChild(el('b', null, '🚫 ' + CL('no_price') + ': '));
+      r.appendChild(document.createTextNode(card.no_price_today.join(', ')));
+      box.appendChild(r);
+    }
+    if (card.live && card.not_reached && card.not_reached.length) {
+      const r = el('div', 'ac-row');
+      r.appendChild(el('b', null, '⏳ ' + CL('not_reached') + ': '));
+      r.appendChild(document.createTextNode(card.not_reached.join(', ')));
+      box.appendChild(r);
+    }
+    if (card.live && card.predicted) {
+      const pr = card.predicted;
+      const r = el('div', 'ac-row');
+      r.appendChild(el('b', null, '🔮 ' + CL(pr.synthetic ? 'prediction' : 'prediction_real') + ': '));
+      r.appendChild(document.createTextNode(pr.mandi_label + ' · ' + pr.forecast_price_inr + CL('per_q')));
+      box.appendChild(r);
+    }
+    if (card.live && card.gap_note) box.appendChild(el('div', 'ac-row gap', card.gap_note));
 
     // The mandi the farmer asked about ("aur Delhi mein?")
     if (card.focus) {
@@ -1429,7 +1462,7 @@ def page_html():
     const rows = card.comparison || [];
     if (rows.length > 1) {
       const cmp = el('div', 'ac-compare');
-      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL('compare')));
+      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL(card.live ? 'compare_live' : 'compare')));
       const maxAbs = Math.max(...rows.map(r => Math.abs(Number(r.net_profit_per_qtl)) || 0), 1);
       rows.forEach(r => {
         const neg = Number(r.net_profit_per_qtl) < 0;

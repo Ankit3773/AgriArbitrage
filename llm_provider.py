@@ -164,8 +164,9 @@ def _system_text(messages: list, lang: str) -> str:
     src = get_data_source()
     if src == "synthetic":
         extra.append("DATA SOURCE: forecasts, recommendations, profits and model accuracy come from SYNTHETIC "
-                     "demo data. Say this briefly in one short line. Only get_live_price 'live' results are "
-                     "real (today's Agmarknet prices); label them separately.")
+                     "demo data. Say this briefly in one short line. Only get_live_price 'live' results and "
+                     "get_live_sell_options live options are real (today's Agmarknet prices); label them "
+                     "separately.")
     extra.append(_language_rules(norm_lang(lang)))
     return "\n\n".join(sys_parts + extra)
 

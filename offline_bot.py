@@ -243,6 +243,70 @@ def _where_to_sell(p, tools, results):
     return _footer(lines, L)
 
 
+def _sell_today(p, tools, results):
+    """
+    Where to sell: TODAY's real Agmarknet prices first (live_sell.py). If no mandi has a
+    live price today, say so honestly and give the model's predicted answer (demo data).
+    """
+    L = p["lang"]
+    from chat_engine import tool_get_live_sell_options
+    origin = p["origin_mandi"] or DEFAULT_BUY_MANDI
+    qty = p["quantity_qtl"]
+    args = {"crop": p["crop"], "origin_mandi": origin, "quantity_qtl": qty or 10}
+    res = tool_get_live_sell_options(**args)
+    tools.append("get_live_sell_options")
+    results.append({"tool": "get_live_sell_options", "args": args, "result": res})
+    synthetic = get_data_source() == "synthetic"
+
+    if "error" in res or not res.get("live_available"):
+        lines = [t(L, "ls_none", crop=_n(p["crop"], L), label=t(L, "pred_label_demo" if synthetic else "pred_label"))]
+        if res.get("api_ok") is False:
+            lines.append(t(L, "live_api_down"))
+        elif res.get("mandis_not_reached"):
+            lines.append(t(L, "ls_unreached", names=", ".join(_n(m, L) for m in res["mandis_not_reached"])))
+        return "\n".join(lines) + "\n" + _where_to_sell(p, tools, results)
+
+    def place(o):
+        return t(L, "ls_place", market=o["market"], district=_n(o["district"], L))
+
+    best = res["best"]
+    lines = []
+    if p["origin_assumed"]:
+        lines.append(t(L, "assume_origin", origin=_n(origin, L)))
+    lines.append(t(L, "ls_head", crop=_n(p["crop"], L), origin=_n(origin, L),
+                   qty=f" ({_qty_txt(qty, L)})" if qty else ""))
+    lines.append(t(L, "ls_based", date=res["arrival_date"]))
+    lines.append(t(L, "ls_best", place=place(best), price=_money(best["live_price_rs_qtl"]),
+                   lo=_money(best["range_min_rs_qtl"]), hi=_money(best["range_max_rs_qtl"]),
+                   km=best["distance_km"], transport=_money(best["transport_cost"]),
+                   fee=_money(best["mandi_fee"]), loading=_money(best["loading_cost"]),
+                   net=_money(best["net_per_qtl"])))
+    if qty:
+        lines.append(t(L, "ls_total", qty=_qty_txt(qty, L), amt=_money(best["total_net_rs"])))
+    others = res.get("top3", [])[1:]
+    if others:
+        lines.append(t(L, "ls_next"))
+        for o in others:
+            lines.append("- " + t(L, "ls_other", place=place(o), price=_money(o["live_price_rs_qtl"]),
+                                  km=o["distance_km"], net=_money(o["net_per_qtl"])))
+    if res.get("mandis_without_data"):
+        lines.append(t(L, "ls_missing", names=", ".join(_n(m, L) for m in res["mandis_without_data"])))
+    if res.get("mandis_not_reached"):
+        lines.append(t(L, "ls_unreached", names=", ".join(_n(m, L) for m in res["mandis_not_reached"])))
+    pred = res.get("prediction")
+    if pred:
+        label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
+        lines.append(t(L, "ls_pred", label=label, mandi=_n(pred["sell_at"], L),
+                       price=_money(pred["forecast_price_rs_qtl"]), days=_days(pred["days_ahead"], L)))
+    if res.get("big_gap_mandis"):
+        items = ", ".join(t(L, "ls_gap_item", mandi=_n(g["mandi"], L), pred=_money(g["predicted_price_rs_qtl"]),
+                            live=_money(g["live_price_rs_qtl"]), gap=f"{g['gap_pct']:+g}")
+                          for g in res["big_gap_mandis"])
+        lines.append(t(L, "ls_gap", items=items))
+    lines.append(t(L, "ls_footer"))
+    return "\n".join(lines)
+
+
 def _best_time(p, tools, results):
     L = p["lang"]
     origin, res = _recommendations(p, tools, results)
@@ -425,7 +489,7 @@ def _live_price(p, tools, results):
 _HANDLERS = {
     "live_price": _live_price,
     "mandi_profit": _profit_for_mandi,
-    "where_to_sell": _where_to_sell,
+    "where_to_sell": _sell_today,
     "best_time": _best_time,
     "forecast": _forecast,
     "profit": _profit,

@@ -15,6 +15,11 @@ Optional parts degrade gracefully:
   * table_best_time_to_sell.csv missing     -> no "best_time" key (row hidden)
   * table_multi_mandi_comparison.csv missing -> no "local" key (row hidden)
   * no recommendation data at all            -> no card (the text reply still answers)
+
+Live sell-today card (get_live_sell_options with live prices today): best market with
+real market + district name, today's price and range, "you get" per quintal after
+transport + mandi fee + loading, top 3, "No price today: <mandis>", the model's
+prediction (demo data) on its own row and the live-vs-predicted gap note.
 """
 
 import logging
@@ -28,6 +33,8 @@ from lang_data import norm_lang, t, translate_advice
 # Tools whose result can be turned into a card.
 # calculate_profit is left out: it uses the farmer's own prices, which a recommendation card would contradict.
 CARD_TOOLS = ("get_recommendations", "get_price_forecast", "get_live_price")
+# get_live_sell_options with live prices today gets its own "live_sell" card (_live_card) with a
+# "Live Agmarknet · <date>" badge; without live prices the card falls back to the predicted one.
 
 
 def _money(v) -> str:
@@ -128,6 +135,90 @@ def _summary(card: dict, lang: str) -> str:
     return line
 
 
+# ── Live "sell today" card (get_live_sell_options) ──────────────────────────
+def _live_sell_result(tool_results: list):
+    """The latest get_live_sell_options result that has live prices today, or None."""
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if (tr.get("tool") == "get_live_sell_options" and isinstance(res, dict)
+                and "error" not in res and res.get("live_available") and res.get("top3")):
+            return res
+    return None
+
+
+def _live_row(o: dict, lang: str, qty) -> dict:
+    row = {
+        "mandi": o["mandi"],
+        "label": t(lang, "ls_place", market=o["market"], district=local_name(o["district"], lang)),
+        "market": o["market"],
+        "district": o["district"],
+        "main_market": o.get("main_market", False),
+        "live_price": o["live_price_rs_qtl"],
+        "live_price_inr": _money(o["live_price_rs_qtl"]),
+        "range_min_inr": _money(o["range_min_rs_qtl"]),
+        "range_max_inr": _money(o["range_max_rs_qtl"]),
+        "distance_km": o["distance_km"],
+        "days_held": 0,
+        "transport_cost_inr": _money(o["transport_cost"]),
+        "mandi_fee_inr": _money(o["mandi_fee"]),
+        "loading_cost_inr": _money(o["loading_cost"]),
+        "net_profit_per_qtl": o["net_per_qtl"],
+        "net_profit_per_qtl_inr": _money(o["net_per_qtl"]),
+    }
+    if qty:
+        total = round(float(o["net_per_qtl"]) * qty, 2)
+        row["total_profit"] = total
+        row["total_profit_inr"] = _money(total)
+    return row
+
+
+def _live_card(res: dict, message: str, history, lang: str, data_source: str, form: dict | None):
+    qty = float(form["quantity_qtl"]) if form and form.get("quantity_qtl") else _quantity_from(message, history)
+    origin = res.get("origin_mandi") or DEFAULT_BUY_MANDI
+    top3 = [_live_row(o, lang, qty) for o in res["top3"]]
+    for i, r in enumerate(top3):
+        r["is_best"] = i == 0
+        r["is_focus"] = False
+    best = top3[0]
+    card = {
+        "type": "live_sell",
+        "live": True,
+        "live_date": res.get("arrival_date") or "",
+        "crop": res["crop"],
+        "crop_label": local_name(res["crop"], lang),
+        "quantity_qtl": qty,
+        "origin": origin,
+        "origin_label": local_name(origin, lang),
+        "best": best,
+        "comparison": top3,
+        "no_price_today": [local_name(m, lang) for m in res.get("mandis_without_data") or []],
+        "not_reached": [local_name(m, lang) for m in res.get("mandis_not_reached") or []],
+        "data_source": data_source,
+        "lang": lang,
+    }
+    pred = res.get("prediction")
+    if pred:
+        card["predicted"] = {
+            "synthetic": pred.get("data_source") == "synthetic",
+            "mandi": pred["sell_at"],
+            "mandi_label": local_name(pred["sell_at"], lang),
+            "forecast_price_inr": _money(pred["forecast_price_rs_qtl"]),
+            "days": pred.get("days_ahead"),
+        }
+    if res.get("big_gap_mandis"):
+        items = ", ".join(t(lang, "ls_gap_item", mandi=local_name(g["mandi"], lang),
+                            pred=_money(g["predicted_price_rs_qtl"]), live=_money(g["live_price_rs_qtl"]),
+                            gap=f"{g['gap_pct']:+g}") for g in res["big_gap_mandis"])
+        card["gap_note"] = t(lang, "ls_gap", items=items)
+    line = t(lang, "card_summary_live", crop=card["crop_label"], mandi=best["label"],
+             net=best["net_profit_per_qtl_inr"])
+    if qty and "total_profit_inr" in best:
+        line += " " + t(lang, "card_summary_live_total", qty=t(lang, "qty", q=f"{qty:g}"),
+                        amt=best["total_profit_inr"])
+    card["summary"] = line
+    return card
+
+
 def build_card(tool_results: list, message: str = "", history: list | None = None,
                lang: str = "en", data_source: str = "unknown", form: dict | None = None):
     """
@@ -140,6 +231,9 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
 
     lang = norm_lang(lang)
     try:
+        live = _live_sell_result(tool_results)
+        if live and live.get("crop") in SUPPORTED_CROPS:
+            return _live_card(live, message, history, lang, data_source, form)
         crop, origin, rec, focus = _pick_context(tool_results)
         if form and not crop:
             crop = canonical_crop(form.get("crop"))

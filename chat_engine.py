@@ -405,6 +405,24 @@ def tool_get_live_price(crop: str, mandi: str = None) -> dict:
     return payload
 
 
+def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quantity_qtl: float = 10) -> dict:
+    """
+    Where to sell TODAY at real Agmarknet prices (live_sell.py): mandis ranked by
+    net per quintal = live modal - transport - mandi fee - loading, plus the
+    model's prediction (demo data) and the live-vs-predicted gap check.
+    """
+    try:
+        from live_sell import tool_get_live_sell_options as _live_sell
+        return _live_sell(crop, origin_mandi, quantity_qtl)
+    except Exception as e:  # the chat must still answer: fall back to the prediction
+        logging.error(f"live sell options failed: {e}")
+        return {"crop": (crop or "").strip().title(), "origin_mandi": origin_mandi, "live_available": False,
+                "api_ok": False, "options": [], "top3": [], "best": None,
+                "message": "Live prices are not reachable right now. Use the model's predicted "
+                           "recommendation (demo data) instead.",
+                "suggestion": "get_recommendations"}
+
+
 # ════════════════════════════════════════════════════════════════════════════════
 #  TOOL REGISTRY (Groq / OpenAI JSON Schema Format)
 # ════════════════════════════════════════════════════════════════════════════════
@@ -413,11 +431,37 @@ TOOL_DEFS = [
     {
         "type": "function",
         "function": {
+            "name": "get_live_sell_options",
+            "description": (
+                "WHERE TO SELL TODAY using TODAY's REAL Agmarknet prices. For every mandi with a live price "
+                "today: best market (may be a district sub-market), modal price, min-max range, distance, "
+                "transport, mandi fee, loading and net per quintal; ranked best first, with total for the "
+                "quantity, arrival_date, mandis with no price today, the model's prediction (demo data) "
+                "and big_gap_mandis (live vs predicted gap > 30%). Call this FIRST whenever a farmer asks "
+                "where / which mandi to sell, especially today / now / abhi / aaj."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string", "description": "Crop name: Potato, Onion, Tomato or Wheat"},
+                    "origin_mandi": {"type": "string",
+                                     "description": "Farmer's mandi in Punjab: Amritsar, Jalandhar, Ludhiana or Phagwara (default Amritsar)"},
+                    "quantity_qtl": {"type": "number", "description": "Quantity in quintal (default 10)"}
+                },
+                "required": ["crop"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_recommendations",
             "description": (
                 "Get ranked sell-mandi options for a crop. Returns buy price, forecast price, "
                 "distance, days held, and net profit per quintal for every destination mandi. "
-                "Use this whenever a farmer asks where to sell, or to look up distance_km and days_held for a route."
+                "This is the model's PREDICTION (demo data). For 'where to sell' call get_live_sell_options first; "
+                "use this for the predicted answer, when no live price exists today, or to look up "
+                "distance_km and days_held for a route."
             ),
             "parameters": {
                 "type": "object",
@@ -521,6 +565,7 @@ TOOL_FN = {
     "get_price_forecast":  tool_get_price_forecast,
     "get_model_info":      tool_get_model_info,
     "get_live_price":      tool_get_live_price,
+    "get_live_sell_options": tool_get_live_sell_options,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -553,6 +598,20 @@ STRICT RULES:
    If live_available is false, say there is no live price today for that crop/mandi. Never fill the gap
    with a predicted or remembered number presented as today's price.
    In both cases, if a 'predicted' part is present, also give its forecast_price_rs_qtl on its own labelled line.
+10. WHERE TO SELL (TODAY / NOW / ABHI / AAJ): call get_live_sell_options FIRST (pass quantity_qtl if given).
+   - If live_available is true, LEAD with it. First line: "Based on today's real Agmarknet prices (<arrival_date>)"
+     (in the reply language). Give the best option: market display_name exactly as returned (market name plus
+     district, e.g. "Sahnewal APMC (Ludhiana district)"), live price, min-max range, distance, net per quintal
+     after transport + mandi fee + loading, and the total for the quantity (total_net_rs). Then the next 2 from
+     top3 briefly, and "No price today: <mandis_without_data>". If mandis_not_reached is not empty, say
+     Agmarknet did not respond for those (their price today is unknown, not zero).
+   - Then you MAY add one line from 'prediction', labelled "Prediction (demo data)" (its label field).
+     Never mix live and predicted numbers in one line.
+   - If big_gap_mandis is not empty: still lead with the live price and add one short line that the model
+     forecast is trained on demo data and may differ from today's market, naming the mandi(s) and gap_pct.
+     Never hide the gap.
+   - If live_available is false: say honestly there is no live price today, then call get_recommendations
+     and give the predicted answer labelled "Prediction (demo data)". Note 5 applies only to predicted numbers.
 """
 
 
@@ -618,6 +677,10 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     if form is not None:
         return _run_form(form, message, safe_history, lang, data_source)
 
+    # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
+    # so the get_live_sell_options tool call inside the LLM turn is instant.
+    _prefetch_live(message, safe_history)
+
     # ── Provider chain: Gemini -> Groq -> offline rule-based (llm_provider.py) ──
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(safe_history)
@@ -646,6 +709,17 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "data_source":  data_source,
         "card":         card,
     }
+
+
+def _prefetch_live(message: str, history: list) -> None:
+    try:
+        import offline_bot
+        p = offline_bot.parse(message, history)
+        if p.get("crop") and p.get("intent") == "where_to_sell":
+            import live_prices
+            live_prices.get_live_mandi_prices(p["crop"])
+    except Exception as e:  # warming the cache is optional
+        logging.warning(f"live price prefetch skipped: {e}")
 
 
 def _run_form(form: dict, message: str, history: list, lang: str, data_source: str) -> dict:

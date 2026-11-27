@@ -8,8 +8,11 @@ API (resource 9ef84268-d588-465a-a308-a864a43d0070), for the chat layer.
 - Scope: only config.py crops and mandis (CROPS, BUY_MANDIS, SELL_MANDIS).
 - Agmarknet market/district names are mapped to config.py mandis with
   data_loader._match_canonical_mandi (imported, data_loader.py is not edited).
-- One API call per (crop, state), 10 s timeout, results cached in memory for
-  30 minutes (failures for 60 s, so a dead API does not slow every chat turn).
+- One API call per (crop, state), all states fetched in parallel, 15 s timeout,
+  results cached in memory for 30 minutes (failures for 60 s, so a dead API
+  does not slow every chat turn).
+- Exact duplicate rows are dropped, and so are other commodities that the
+  Agmarknet filter lumps in (e.g. "Sweet Potato" variety under Potato).
 - If the API fails or has no row for today, the result says so honestly
   ("available": False). It never invents a price.
 """
@@ -18,6 +21,7 @@ import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -50,7 +54,7 @@ except Exception:  # pragma: no cover - data_loader needs pandas; degrade gracef
     _parse_date = None
 
 SOURCE_LABEL = "Agmarknet (data.gov.in)"
-TIMEOUT_S = 10
+TIMEOUT_S = 15
 CACHE_TTL_S = 30 * 60
 FAIL_TTL_S = 60
 PAGE_LIMIT = 2000          # one page per (crop, state); offset paging is unreliable
@@ -58,6 +62,9 @@ MIN_VALID_PRICE = 50.0     # Agmarknet has placeholder rows like 0.01 Rs/qtl
 
 # Agmarknet uses these state names; Chandigarh APMC is its own UT there.
 _EXTRA_STATES = {"Chandigarh": ["Chandigarh"], "Delhi": ["NCT of Delhi"]}
+
+# Varieties that are really a different crop (Agmarknet files them under the commodity).
+_OTHER_CROP_VARIETIES = {"Potato": ("sweet",)}
 
 _cache: dict = {}
 _lock = threading.Lock()
@@ -112,9 +119,20 @@ def _fetch_state(crop: str, state: str) -> dict:
             out = {"ok": False, "records": [], "error": f"{type(e).__name__}", "at": now}
     if not out["ok"]:
         logging.warning(f"[live_prices] {crop}/{state} failed: {out['error']}")
+        # Keep serving an earlier good answer from today rather than dropping the state.
+        if hit and hit["ok"] and date.fromtimestamp(hit["at"]) == date.today():
+            stale = {**hit, "at": now - CACHE_TTL_S + FAIL_TTL_S}  # retry the API again in FAIL_TTL_S
+            with _lock:
+                _cache[key] = stale
+            return stale
     with _lock:
         _cache[key] = out
     return out
+
+
+def states_for_mandi(mandi: str) -> list:
+    """Agmarknet state names that are queried for one config.py mandi."""
+    return _states_for([mandi]) if mandi in ALL_MANDIS else []
 
 
 def _match(market: str, district: str, state: str):
@@ -155,13 +173,15 @@ def get_live_mandi_prices(crop: str, mandi: str | None = None) -> dict:
       "prices": [ {mandi, market, district, state, variety, min_price_rs_qtl,
                    max_price_rs_qtl, modal_price_rs_qtl, arrival_date, main_market} ],
       "mandis_without_data": [...],      # asked-for mandis with no row today
+      "failed_states": [...],            # Agmarknet states whose request failed (timeout, HTTP error)
       "api_ok": bool, "message": str
     }
     """
     crop = (crop or "").strip().title()
     today = date.today()
     base = {"crop": crop, "mandi": mandi, "source": SOURCE_LABEL, "today": today.isoformat(),
-            "available": False, "arrival_date": None, "prices": [], "mandis_without_data": []}
+            "available": False, "arrival_date": None, "prices": [], "mandis_without_data": [],
+            "failed_states": []}
 
     if crop not in CROPS:
         return {**base, "api_ok": False, "error": f"Crop '{crop}' is not supported. Supported: {list(CROPS)}"}
@@ -178,14 +198,25 @@ def get_live_mandi_prices(crop: str, mandi: str | None = None) -> dict:
                 "message": "Live prices are not configured (DATA_GOV_API_KEY missing), so there is "
                            f"no live price for {crop} today."}
 
-    rows, api_ok, errors = [], False, []
-    for state in _states_for(targets):
-        res = _fetch_state(crop, state)
+    rows, api_ok, errors, failed_states, seen = [], False, [], [], set()
+    states = _states_for(targets)
+    with ThreadPoolExecutor(max_workers=len(states)) as pool:
+        fetched = list(pool.map(lambda s: (s, _fetch_state(crop, s)), states))
+    for state, res in fetched:
         if not res["ok"]:
             errors.append(res["error"])
+            failed_states.append(state)
             continue
         api_ok = True
         for r in res["records"]:
+            dedupe_key = tuple(str(r.get(k, "")).strip() for k in
+                               ("market", "district", "variety", "arrival_date", "min_price", "max_price", "modal_price"))
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            variety = str(r.get("variety", "")).lower()
+            if any(w in variety for w in _OTHER_CROP_VARIETIES.get(crop, ())):
+                continue
             market = str(r.get("market", "")).strip()
             district = str(r.get("district", "")).strip()
             st = str(r.get("state", state)).strip()
@@ -213,6 +244,7 @@ def get_live_mandi_prices(crop: str, mandi: str | None = None) -> dict:
                 "main_market": _is_main_market(canon, market),
             })
 
+    base["failed_states"] = failed_states  # states whose request failed (their mandis count as "no price")
     if not api_ok:
         return {**base, "api_ok": False, "mandis_without_data": targets,
                 "message": f"The Agmarknet live price service is not reachable right now ({errors[0] if errors else 'error'}), "
