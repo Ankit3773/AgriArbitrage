@@ -17,6 +17,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 SUMMARY_PATH = BASE_DIR / "results" / "progress_summary.txt"
+# Written by main_real.py: crop x mandi series with too little real Agmarknet data.
+EXCLUSIONS_PATH = BASE_DIR / "results" / "real_data_exclusions.csv"
 
 try:
     from config import BUY_MANDIS, CROPS, DEFAULT_BUY_MANDI, SELL_MANDIS
@@ -249,6 +251,89 @@ def get_data_source() -> str:
         return "unknown"
     m = re.search(r"Data source\s*:\s*([a-zA-Z]+)", text)
     return m.group(1).strip().lower() if m else "unknown"
+
+
+def gap_key() -> str:
+    """lang_data key for the live-vs-forecast gap warning ("trained on demo data" only when synthetic)."""
+    return "ls_gap" if get_data_source() == "synthetic" else "ls_gap_real"
+
+
+# ── Real-data exclusions (results/real_data_exclusions.csv) ──────────────────
+def excluded_pairs() -> set:
+    """
+    {(crop, mandi)} with too little real Agmarknet data, from main_real.py's exclusions file.
+    Empty unless the data source is real (the synthetic pipeline has every series).
+    """
+    if get_data_source() != "real":
+        return set()
+    import csv
+    try:
+        with open(EXCLUSIONS_PATH, encoding="utf-8", newline="") as f:
+            return {(r["crop"], r["mandi"]) for r in csv.DictReader(f)
+                    if str(r.get("excluded", "")).strip().lower() in ("true", "1", "yes")}
+    except (OSError, KeyError):
+        return set()
+
+
+def supported_mandis_for(crop: str, excluded: set | None = None) -> list:
+    excluded = excluded_pairs() if excluded is None else excluded
+    return [m for m in SUPPORTED_MANDIS if (crop, m) not in excluded]
+
+
+def excluded_reply(crop: str, mandi: str, lang: str = "en", excluded: set | None = None) -> str:
+    from lang_data import t
+    ok = supported_mandis_for(crop, excluded)
+    names = dict(crop=local_name(crop, lang), mandi=local_name(mandi, lang))
+    if not ok:
+        return t(lang, "excluded_none", **names)
+    if lang == "en":
+        ok_txt = ok[0] if len(ok) == 1 else ", ".join(ok[:-1]) + " and " + ok[-1]
+    else:
+        ok_txt = ", ".join(local_name(m, lang) for m in ok)
+    return t(lang, "excluded", ok=ok_txt, **names)
+
+
+def series_check(message: str, history: list | None = None, lang: str = "en",
+                 override: dict | None = None) -> str | None:
+    """
+    Honest reply when the question needs a crop x mandi series that was excluded for lack of real
+    data (e.g. Wheat at Amritsar), else None. Checks every mandi named in the message; if none is
+    named, the origin mandi the bot would use (from history, or the default Amritsar).
+    """
+    excluded = excluded_pairs()
+    if not excluded:
+        return None
+    try:
+        from offline_bot import parse
+        p = parse(message, history or [], lang, override=override)
+    except Exception:
+        return None
+    crop = p.get("crop")
+    if not crop:
+        return None
+    mandis = find_mandis(message)
+    if override and override.get("origin_mandi"):
+        mandis = [override["origin_mandi"]] + mandis
+    if not mandis:
+        mandis = [p.get("origin_mandi") or DEFAULT_BUY_MANDI]
+    for m in mandis:
+        if (crop, m) in excluded:
+            return excluded_reply(crop, m, lang, excluded)
+    return None
+
+
+def excluded_scope_text() -> str:
+    """One line for the LLM system prompt listing the excluded series (real data only)."""
+    ex = sorted(excluded_pairs())
+    if not ex:
+        return ""
+    by_crop = {}
+    for c, m in ex:
+        by_crop.setdefault(c, []).append(m)
+    parts = [f"{c} at {', '.join(ms)} (use only: {', '.join(supported_mandis_for(c, set(ex))) or 'none'})"
+             for c, ms in by_crop.items()]
+    return ("NOT ENOUGH REAL DATA (say so honestly, never estimate, never call tools for these): "
+            + "; ".join(parts) + ".")
 
 
 # ── Normalisation for LLM mode ───────────────────────────────────────────────

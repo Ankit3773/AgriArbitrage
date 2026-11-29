@@ -25,6 +25,7 @@ import chat_scope  # noqa: E402
 def point_results_to(monkeypatch, folder: Path):
     monkeypatch.setattr(chat_engine, "RESULTS_DIR", folder)
     monkeypatch.setattr(chat_scope, "SUMMARY_PATH", folder / "progress_summary.txt")
+    monkeypatch.setattr(chat_scope, "EXCLUSIONS_PATH", folder / "real_data_exclusions.csv")
 
 
 @pytest.fixture(autouse=True)

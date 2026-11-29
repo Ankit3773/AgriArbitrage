@@ -409,7 +409,8 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
     """
     Where to sell TODAY at real Agmarknet prices (live_sell.py): mandis ranked by
     net per quintal = live modal - transport - mandi fee - loading, plus the
-    model's prediction (demo data) and the live-vs-predicted gap check.
+    model's prediction (labelled demo data only when the data source is synthetic)
+    and the live-vs-predicted gap check.
     """
     try:
         from live_sell import tool_get_live_sell_options as _live_sell
@@ -419,7 +420,7 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
         return {"crop": (crop or "").strip().title(), "origin_mandi": origin_mandi, "live_available": False,
                 "api_ok": False, "options": [], "top3": [], "best": None,
                 "message": "Live prices are not reachable right now. Use the model's predicted "
-                           "recommendation (demo data) instead.",
+                           "recommendation instead.",
                 "suggestion": "get_recommendations"}
 
 
@@ -436,7 +437,7 @@ TOOL_DEFS = [
                 "WHERE TO SELL TODAY using TODAY's REAL Agmarknet prices. For every mandi with a live price "
                 "today: best market (may be a district sub-market), modal price, min-max range, distance, "
                 "transport, mandi fee, loading and net per quintal; ranked best first, with total for the "
-                "quantity, arrival_date, mandis with no price today, the model's prediction (demo data) "
+                "quantity, arrival_date, mandis with no price today, the model's prediction (with its label) "
                 "and big_gap_mandis (live vs predicted gap > 30%). Call this FIRST whenever a farmer asks "
                 "where / which mandi to sell, especially today / now / abhi / aaj."
             ),
@@ -459,7 +460,8 @@ TOOL_DEFS = [
             "description": (
                 "Get ranked sell-mandi options for a crop. Returns buy price, forecast price, "
                 "distance, days held, and net profit per quintal for every destination mandi. "
-                "This is the model's PREDICTION (demo data). For 'where to sell' call get_live_sell_options first; "
+                "This is the model's PREDICTION (demo data only if data_source is synthetic). "
+                "For 'where to sell' call get_live_sell_options first; "
                 "use this for the predicted answer, when no live price exists today, or to look up "
                 "distance_km and days_held for a route."
             ),
@@ -608,13 +610,14 @@ STRICT RULES:
    - net_per_qtl is what the farmer GETS in hand per quintal after costs. Call it "you get" / "in hand",
      never "profit" (there is no buy price). Write market names (display_name) exactly as returned, in Latin
      letters; only the word "district" may be translated. Do not add the demo-data line for live numbers.
-   - Then you MAY add one line from 'prediction', labelled "Prediction (demo data)" (its label field).
+   - Then you MAY add one line from 'prediction', labelled with its label field (e.g. "Prediction (model)").
      Never mix live and predicted numbers in one line.
    - If big_gap_mandis is not empty: still lead with the live price and add one short line that the model
-     forecast is trained on demo data and may differ from today's market, naming the mandi(s) and gap_pct.
+     forecast (demo data only if data_source is synthetic) may differ from today's market, naming the mandi(s) and gap_pct.
      Never hide the gap.
    - If live_available is false: say honestly there is no live price today, then call get_recommendations
-     and give the predicted answer labelled "Prediction (demo data)". Note 5 applies only to predicted numbers.
+     and give the predicted answer labelled with the prediction label (say "demo data" only if data_source
+     is synthetic). Note 5 applies only to predicted numbers.
 """
 
 
@@ -652,7 +655,7 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
       "pending"      : dict | None — the open question; the browser sends it back with the next message
       "followups"    : list — 2-3 contextual next questions [{"label", "text"}]
     """
-    from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
+    from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check, series_check
     from lang_data import LANGS, t
 
     message = str(message or "").strip()[:MAX_MSG_CHARS]
@@ -676,6 +679,9 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     # ── Supported scope (config.py crops/mandis only) ────────────────────────
     data_source = get_data_source()
     scoped = scope_check(message, lang)
+    if not scoped and form is None:
+        # Real data: a crop x mandi series excluded for lack of real Agmarknet data (e.g. Wheat at Amritsar)
+        scoped = series_check(message, safe_history, lang)
     if scoped:
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
@@ -704,6 +710,11 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
                 "options": flow["options"], "pending": flow["pending"], "followups": []}
     if flow:
         message = flow["message"]  # with slots collected from taps, e.g. "... (10 quintal Potato, from Amritsar)"
+        excl = series_check(message, safe_history, lang)
+        if excl:
+            return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope",
+                    "lang": lang, "data_source": data_source, "card": None, "options": None, "pending": None,
+                    "followups": _followups(None, lang)}
 
     # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
     # so the get_live_sell_options tool call inside the LLM turn is instant.
@@ -794,7 +805,8 @@ def _enforce_live_rules(reply: str, tool_results: list, lang: str) -> str:
             items = ", ".join(t(lang, "ls_gap_item", mandi=local_name(g["mandi"], lang),
                                 pred=money(g["predicted_price_rs_qtl"]), live=money(g["live_price_rs_qtl"]),
                                 gap=f"{g['gap_pct']:+g}") for g in big)
-            reply += "\n" + t(lang, "ls_gap", items=items)
+            from chat_scope import gap_key
+            reply += "\n" + t(lang, gap_key(), items=items)
         return reply + "\n" + t(lang, "ls_footer")
     except Exception as e:  # never break the reply over a label
         logging.warning(f"live rule check skipped: {e}")
@@ -834,6 +846,11 @@ def _run_form(form: dict, message: str, history: list, lang: str, data_source: s
         qty = 0.0
     qty = qty if 0 < qty <= 100000 else None
     clean = {"crop": crop, "origin_mandi": origin, "quantity_qtl": qty}
+    from chat_scope import series_check
+    excl = series_check(message, history, lang, override=clean)
+    if excl:
+        return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope",
+                "lang": lang, "data_source": data_source, "card": None}
     o = offline_bot.answer(message, history, lang, override=clean)
     card = build_card(o["tool_results"], message, history, lang, data_source, form=clean)
     return {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],

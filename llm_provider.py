@@ -162,6 +162,14 @@ def _system_text(messages: list, lang: str) -> str:
         "and list these):\n" + supported_list_text("en"),
     ]
     src = get_data_source()
+    if src == "real":
+        from chat_scope import excluded_scope_text
+        extra.append("DATA SOURCE: forecasts, recommendations, profits and model accuracy come from REAL "
+                     "Agmarknet mandi price history (data.gov.in, 2023 onwards). Never call any number demo, "
+                     "fake or synthetic data. Forecasts are still estimates.")
+        ex = excluded_scope_text()
+        if ex:
+            extra.append(ex)
     if src == "synthetic":
         extra.append("DATA SOURCE: forecasts, recommendations, profits and model accuracy come from SYNTHETIC "
                      "demo data. Say this briefly in one short line. Only get_live_price 'live' results and "

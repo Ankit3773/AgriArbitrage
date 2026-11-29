@@ -226,7 +226,7 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
                                     if m not in unreached],
             "options": [], "top3": [], "best": None,
             "message": (live.get("message") or f"No live price for {crop} today.")
-                       + " Use the model's predicted recommendation (demo data) instead.",
+                       + " Use the model's predicted recommendation" + (" (demo data)" if _data_source() == "synthetic" else "") + " instead.",
             "suggestion": "get_recommendations",
         })
         return out
@@ -253,7 +253,8 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
         "message": f"Today's real Agmarknet prices for {crop} in {len(options)} mandi(s).",
     })
     if big:
-        out["gap_note"] = ("The model forecast is trained on demo data and differs from today's real "
+        trained = "trained on demo data" if _data_source() == "synthetic" else "a forecast"
+        out["gap_note"] = (f"The model forecast is {trained} and differs from today's real "
                            f"market by more than {GAP_WARN_PCT:g}% here. Lead with the live price.")
     return out
 

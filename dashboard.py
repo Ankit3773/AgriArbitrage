@@ -1158,7 +1158,7 @@ def page_html():
            sell_price: 'Expected price', distance: 'Distance', days: 'Days', best_day: 'Best day to sell',
            compare: 'Top 3 mandis (net profit / quintal)', local: 'Price in {mandi} now',
            local_fc: 'forecast {amt}', your_pick: 'You asked about {mandi}', badge_demo: 'Demo data',
-           badge_real: 'Live Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
+           badge_real: 'Real Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
            km: 'km', per_q: '/qtl', badge_live: 'Live Agmarknet · {date}', live_price: "Today's price",
            range: 'range', no_price: 'No price today', not_reached: 'Agmarknet did not respond', prediction: 'Prediction (demo data)',
            prediction_real: 'Prediction (model)', net_today: 'You get / quintal',

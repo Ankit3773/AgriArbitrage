@@ -303,7 +303,8 @@ def _sell_today(p, tools, results):
         items = ", ".join(t(L, "ls_gap_item", mandi=_n(g["mandi"], L), pred=_money(g["predicted_price_rs_qtl"]),
                             live=_money(g["live_price_rs_qtl"]), gap=f"{g['gap_pct']:+g}")
                           for g in res["big_gap_mandis"])
-        lines.append(t(L, "ls_gap", items=items))
+        from chat_scope import gap_key
+        lines.append(t(L, gap_key(), items=items))
     lines.append(t(L, "ls_footer"))
     return "\n".join(lines)
 

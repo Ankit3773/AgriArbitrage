@@ -256,7 +256,8 @@ def _live_card(res: dict, message: str, history, lang: str, data_source: str, fo
         items = ", ".join(t(lang, "ls_gap_item", mandi=local_name(g["mandi"], lang),
                             pred=_money(g["predicted_price_rs_qtl"]), live=_money(g["live_price_rs_qtl"]),
                             gap=f"{g['gap_pct']:+g}") for g in res["big_gap_mandis"])
-        card["gap_note"] = t(lang, "ls_gap", items=items)
+        from chat_scope import gap_key
+        card["gap_note"] = t(lang, gap_key(), items=items)
     line = t(lang, "card_summary_live", crop=card["crop_label"], mandi=best["label"],
              net=best["net_profit_per_qtl_inr"])
     card["summary_head"] = line
