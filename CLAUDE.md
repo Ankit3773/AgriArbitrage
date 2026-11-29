@@ -104,8 +104,22 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
 - `main.py` decides the overall source (real only if real rows ≥ synthetic) and writes `Data source : <x>`
   to `results/progress_summary.txt`.
 - `dashboard.py` `/api/summary` regex-parses that line and the page shows a badge plus a demo-data banner.
-- Current state: `progress_summary.txt` says **synthetic**. The chat should be honest that numbers come from
-  synthetic demo data when that is the case.
+- `main.py` still produces **synthetic** results. On branch `model-v2`, `main_real.py` produces **real** results
+  (see "Real data" below); whichever ran last owns `results/`. The chat is honest either way (demo-data labels
+  only when synthetic). Synthetic results from 2026-11-27 are backed up in `results/synthetic_backup_2026-11-30/`.
+
+### Real data (branch model-v2, not merged)
+- Source: data.gov.in resource `35985678-0d79-46b4-9ed6-6f13308a1d24` (Variety-wise Daily Market Prices), 2023+,
+  no arrivals column. `historical_data.py` -> `data/processed/real_history.csv`.
+- `real_pipeline.py` (schema, daily ffill <= 3, arrivals=0, exclusion rule: < 365 days or > 40% missing since
+  2024-01-01) + `main_real.py` (same modules/order as main.py, writes `results/real_data_exclusions.csv` and a
+  real `progress_summary.txt`). 8 series excluded: Phagwara (all crops), Wheat at Amritsar/Jalandhar/Ludhiana/
+  Phagwara/Chandigarh. Never fill excluded series with synthetic data.
+- Chat: `chat_scope.series_check` gives the localized "not enough real data" reply (lang_data `excluded`);
+  `excluded_pairs()` is empty unless data source is real. `gap_key()` picks `ls_gap` vs `ls_gap_real`.
+- `model_v2.py` / `compare_models.py`: pooled delta model experiment (results/v2_comparison.csv). XGBoost needs
+  libomp on macOS; model_v2 re-execs with sklearn's bundled libomp if it is missing.
+- Known gap: dashboard "Records" counts `data/processed/prices_all.csv` (/api/summary, not editable by us).
 
 ### Repo notes
 - `.gitignore` excludes `.env`, `.venv/`, `data/`, `results/`. Baseline commit holds source/config only;
@@ -129,3 +143,4 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
    `CHANGES_CHAT_LAYER.md`.
 7. ✅ **Interactive conversation:** slot-filling with tap buttons, contextual follow-up chips, card quantity
    stepper, sell today vs wait, WhatsApp share, live prices greeting strip, hands-free mic.
+8. ✅ **Real data (model-v2 branch):** historical_data.py, real_pipeline.py, main_real.py, exclusions, honest chat.
