@@ -761,3 +761,81 @@ for _lg in LANGS:
     _card = _FLOW_UI[_lg].pop("card")
     UI_STRINGS[_lg].update(_FLOW_UI[_lg])
     UI_STRINGS[_lg]["card"].update(_card)
+
+
+# ── Sell locally (every trip loses money after costs) ────────────────────────
+#    The recommendation's "net profit" is the gain over selling at the farmer's own mandi
+#    (sell - origin price - costs). When every mandi is negative, the advice is to sell locally.
+#    Labels only: every number is filled in by the caller from a tool result.
+_LOCAL_TEMPLATES = {
+    "en": {
+        "local_best": ("Best option: **sell locally in {origin}** at about **{price}/{u}** (latest price there). "
+                       "Taking it to another mandi gives you less after transport and costs."),
+        "local_total": "For {qty}: about **{amt}** at that price.",
+        "local_vs_head": "Compared with selling in {origin}:",
+        "local_vs_line": "{mandi}: expected {price}/{u}, {km} {km_u}, {days}, you get **{amt}/{u} less**",
+        "local_vs_total": "Even the best trip ({mandi}) would leave you about **{amt}** less for {qty}.",
+        "local_note": "Selling locally in {origin} (about {price}/{u}) gives you more than this trip.",
+        "local_time": "No mandi beats selling locally in {origin} right now, so sell locally (about {price}/{u}).",
+        "tm_all_loss": "(Every option above gives less than selling locally in {origin}.)",
+        "ls_pred_local": "{label}: the model also expects no mandi to beat selling locally in {origin}.",
+        "excluded_punjab": ("Not enough real Agmarknet data for {crop} at our Punjab mandis ({mandis}), so I can't "
+                            "advise where to sell it from there. You can still ask {crop}'s price in {ok}."),
+        "card_summary_local": "{crop}: best is to sell locally in {origin}, about {price} per quintal. Other mandis give less after costs.",
+        "card_summary_local_total": "For {qty}, about {amt}.",
+    },
+    "hi": {
+        "local_best": ("सबसे अच्छा: **{origin} में ही बेचें**, लगभग **{price}/{u}** (वहाँ का ताज़ा भाव)। "
+                       "दूसरी मंडी ले जाने पर भाड़ा और खर्चे के बाद कम पैसा मिलेगा।"),
+        "local_total": "{qty} के लिए: इस भाव पर लगभग **{amt}**।",
+        "local_vs_head": "{origin} में बेचने के मुकाबले:",
+        "local_vs_line": "{mandi}: अनुमानित {price}/{u}, {km} {km_u}, {days}, **{amt}/{u} कम** मिलेगा",
+        "local_vs_total": "सबसे अच्छी यात्रा ({mandi}) में भी {qty} पर लगभग **{amt}** कम मिलेगा।",
+        "local_note": "{origin} में ही बेचने पर (लगभग {price}/{u}) इस यात्रा से ज़्यादा मिलेगा।",
+        "local_time": "अभी कोई मंडी {origin} में बेचने से बेहतर नहीं है, इसलिए वहीं बेचें (लगभग {price}/{u})।",
+        "tm_all_loss": "(ऊपर का हर विकल्प {origin} में बेचने से कम देता है।)",
+        "ls_pred_local": "{label}: मॉडल के अनुसार भी कोई मंडी {origin} में बेचने से बेहतर नहीं है।",
+        "excluded_punjab": ("हमारी पंजाब की मंडियों ({mandis}) में {crop} का असली एगमार्कनेट डेटा काफ़ी नहीं है, इसलिए "
+                            "वहाँ से कहाँ बेचें यह नहीं बता सकता। आप {ok} में {crop} का भाव पूछ सकते हैं।"),
+        "card_summary_local": "{crop}: {origin} में ही बेचना सबसे अच्छा है, लगभग {price} प्रति क्विंटल। दूसरी मंडियों में खर्चे के बाद कम मिलेगा।",
+        "card_summary_local_total": "{qty} पर लगभग {amt}।",
+    },
+    "pa": {
+        "local_best": ("ਸਭ ਤੋਂ ਵਧੀਆ: **{origin} ਵਿੱਚ ਹੀ ਵੇਚੋ**, ਲਗਭਗ **{price}/{u}** (ਉੱਥੇ ਦਾ ਤਾਜ਼ਾ ਭਾਅ)। "
+                       "ਹੋਰ ਮੰਡੀ ਲੈ ਜਾਣ ਤੇ ਭਾੜੇ ਅਤੇ ਖ਼ਰਚੇ ਤੋਂ ਬਾਅਦ ਘੱਟ ਪੈਸੇ ਮਿਲਣਗੇ।"),
+        "local_total": "{qty} ਲਈ: ਇਸ ਭਾਅ ਤੇ ਲਗਭਗ **{amt}**।",
+        "local_vs_head": "{origin} ਵਿੱਚ ਵੇਚਣ ਦੇ ਮੁਕਾਬਲੇ:",
+        "local_vs_line": "{mandi}: ਅੰਦਾਜ਼ਨ {price}/{u}, {km} {km_u}, {days}, **{amt}/{u} ਘੱਟ** ਮਿਲੇਗਾ",
+        "local_vs_total": "ਸਭ ਤੋਂ ਵਧੀਆ ਸਫ਼ਰ ({mandi}) ਵਿੱਚ ਵੀ {qty} ਤੇ ਲਗਭਗ **{amt}** ਘੱਟ ਮਿਲੇਗਾ।",
+        "local_note": "{origin} ਵਿੱਚ ਹੀ ਵੇਚਣ ਤੇ (ਲਗਭਗ {price}/{u}) ਇਸ ਸਫ਼ਰ ਨਾਲੋਂ ਵੱਧ ਮਿਲੇਗਾ।",
+        "local_time": "ਹੁਣ ਕੋਈ ਮੰਡੀ {origin} ਵਿੱਚ ਵੇਚਣ ਨਾਲੋਂ ਵਧੀਆ ਨਹੀਂ, ਇਸ ਲਈ ਉੱਥੇ ਹੀ ਵੇਚੋ (ਲਗਭਗ {price}/{u})।",
+        "tm_all_loss": "(ਉੱਪਰ ਹਰ ਵਿਕਲਪ {origin} ਵਿੱਚ ਵੇਚਣ ਨਾਲੋਂ ਘੱਟ ਦਿੰਦਾ ਹੈ।)",
+        "ls_pred_local": "{label}: ਮਾਡਲ ਮੁਤਾਬਕ ਵੀ ਕੋਈ ਮੰਡੀ {origin} ਵਿੱਚ ਵੇਚਣ ਨਾਲੋਂ ਵਧੀਆ ਨਹੀਂ।",
+        "excluded_punjab": ("ਸਾਡੀਆਂ ਪੰਜਾਬ ਦੀਆਂ ਮੰਡੀਆਂ ({mandis}) ਵਿੱਚ {crop} ਦਾ ਅਸਲ ਐਗਮਾਰਕਨੈੱਟ ਡਾਟਾ ਕਾਫ਼ੀ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ "
+                            "ਉੱਥੋਂ ਕਿੱਥੇ ਵੇਚਣਾ ਹੈ ਇਹ ਨਹੀਂ ਦੱਸ ਸਕਦਾ। ਤੁਸੀਂ {ok} ਵਿੱਚ {crop} ਦਾ ਭਾਅ ਪੁੱਛ ਸਕਦੇ ਹੋ।"),
+        "card_summary_local": "{crop}: {origin} ਵਿੱਚ ਹੀ ਵੇਚਣਾ ਸਭ ਤੋਂ ਵਧੀਆ ਹੈ, ਲਗਭਗ {price} ਪ੍ਰਤੀ ਕੁਇੰਟਲ। ਹੋਰ ਮੰਡੀਆਂ ਵਿੱਚ ਖ਼ਰਚੇ ਤੋਂ ਬਾਅਦ ਘੱਟ ਮਿਲੇਗਾ।",
+        "card_summary_local_total": "{qty} ਤੇ ਲਗਭਗ {amt}।",
+    },
+}
+
+_LOCAL_UI = {
+    "en": {"sell_local": "Best option: sell locally", "local_price_lbl": "Latest price / quintal",
+           "local_value": "Value of {q} quintal", "trip_less": "Best trip: {mandi}, {amt}/qtl less after costs",
+           "compare_local": "Other mandis vs selling locally (per quintal)",
+           "share_local": "Best option: sell locally in {origin} (about {amt} per quintal)",
+           "share_local_total": "Value of {q} quintal: {amt}"},
+    "hi": {"sell_local": "सबसे अच्छा: यहीं बेचें", "local_price_lbl": "ताज़ा भाव / क्विंटल",
+           "local_value": "{q} क्विंटल की कीमत", "trip_less": "सबसे अच्छी यात्रा: {mandi}, खर्चे के बाद {amt}/क्विंटल कम",
+           "compare_local": "यहीं बेचने के मुकाबले दूसरी मंडियाँ (प्रति क्विंटल)",
+           "share_local": "सबसे अच्छा: {origin} में ही बेचें (लगभग {amt} प्रति क्विंटल)",
+           "share_local_total": "{q} क्विंटल की कीमत: {amt}"},
+    "pa": {"sell_local": "ਸਭ ਤੋਂ ਵਧੀਆ: ਇੱਥੇ ਹੀ ਵੇਚੋ", "local_price_lbl": "ਤਾਜ਼ਾ ਭਾਅ / ਕੁਇੰਟਲ",
+           "local_value": "{q} ਕੁਇੰਟਲ ਦੀ ਕੀਮਤ", "trip_less": "ਸਭ ਤੋਂ ਵਧੀਆ ਸਫ਼ਰ: {mandi}, ਖ਼ਰਚੇ ਤੋਂ ਬਾਅਦ {amt}/ਕੁਇੰਟਲ ਘੱਟ",
+           "compare_local": "ਇੱਥੇ ਵੇਚਣ ਦੇ ਮੁਕਾਬਲੇ ਹੋਰ ਮੰਡੀਆਂ (ਪ੍ਰਤੀ ਕੁਇੰਟਲ)",
+           "share_local": "ਸਭ ਤੋਂ ਵਧੀਆ: {origin} ਵਿੱਚ ਹੀ ਵੇਚੋ (ਲਗਭਗ {amt} ਪ੍ਰਤੀ ਕੁਇੰਟਲ)",
+           "share_local_total": "{q} ਕੁਇੰਟਲ ਦੀ ਕੀਮਤ: {amt}"},
+}
+
+for _lg in LANGS:
+    TEMPLATES[_lg].update(_LOCAL_TEMPLATES[_lg])
+    UI_STRINGS[_lg]["card"].update(_LOCAL_UI[_lg])

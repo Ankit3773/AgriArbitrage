@@ -618,6 +618,12 @@ STRICT RULES:
    - If live_available is false: say honestly there is no live price today, then call get_recommendations
      and give the predicted answer labelled with the prediction label (say "demo data" only if data_source
      is synthetic). Note 5 applies only to predicted numbers.
+11. SELL LOCALLY: in get_recommendations, net_profit_per_qtl is the gain over selling at the farmer's own
+   (origin) mandi, whose latest price is buy_price_rs_qtl. If EVERY option's net_profit_per_qtl is negative
+   (or 'prediction.sell_local' is true), NEVER call any mandi "best" or say "sell at <mandi>": say the best
+   option is to SELL LOCALLY in the origin mandi at about buy_price_rs_qtl per quintal, and that every other
+   mandi gives less after transport and costs (say "less than selling locally", not "profit").
+   For one route with a negative net, add that selling locally gives more.
 """
 
 
@@ -737,12 +743,26 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         out = {"reply": o["reply"], "tools_used": o["tools_used"],
                "tool_results": o["tool_results"], "provider": "offline"}
 
+    intent, asked = _answered_intent(message, safe_history, lang, flow)
+    if (out.get("provider") in ("gemini", "groq") and intent in ("where_to_sell", "best_time")
+            and _sell_local_case(out.get("tool_results", []))):
+        # Every trip loses money and there is no live price today: an LLM tends to name the
+        # "least bad" mandi as best. Answer with the deterministic sell-locally reply instead.
+        try:
+            import offline_bot
+            o = offline_bot.answer(message, safe_history, lang)
+            if o.get("tool_results"):
+                logging.info(f"[chat] {out.get('provider')} reply replaced: every trip loses, sell locally")
+                out = {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],
+                       "provider": "offline"}
+        except Exception as e:
+            logging.warning(f"sell-locally rule skipped: {e}")
+
     from chat_cards import build_card
     card = build_card(out.get("tool_results", []), message, safe_history, lang, data_source)
     reply = out.get("reply", "")
     if out.get("provider") in ("gemini", "groq"):
         reply = _enforce_live_rules(reply, out.get("tool_results", []), lang)
-    intent, asked = _answered_intent(message, safe_history, lang, flow)
     return {
         "reply":        reply,
         "tools_used":   out.get("tools_used", []),
@@ -755,6 +775,25 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "pending":      None,
         "followups":    _followups(intent, lang, card, out.get("tool_results", []), asked),
     }
+
+
+def _sell_local_case(tool_results: list) -> bool:
+    """True when no live price is in the answer and the model's best mandi still loses money."""
+    try:
+        from chat_cards import _live_sell_result, local_sale
+        if _live_sell_result(tool_results):
+            return False
+        for tr in reversed(tool_results or []):
+            res = tr.get("result")
+            if not isinstance(res, dict) or "error" in res:
+                continue
+            if tr.get("tool") == "get_recommendations" and res.get("options"):
+                return local_sale(res) is not None
+            if tr.get("tool") == "get_live_sell_options" and res.get("prediction"):
+                return bool(res["prediction"].get("sell_local"))
+    except Exception as e:
+        logging.warning(f"sell-locally check skipped: {e}")
+    return False
 
 
 def _answered_intent(message: str, history: list, lang: str, flow: dict | None):

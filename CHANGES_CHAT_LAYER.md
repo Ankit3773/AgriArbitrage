@@ -62,3 +62,4 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 9. `6004a28` live sell-today recommendation from Agmarknet prices
 10. `d1acea9` live sell: LLM reply checks, docs
 11. phase 7: interactive conversation (slot-filling, follow-up chips, stepper, sell today vs wait, WhatsApp share, live strip, hands-free)
+12. chat audit: sell locally when every trip loses money, follow-ups keep tapped slots, kg units, Hinglish 'rukna', profit-with-prices skips quantity, wheat-without-origin reply (tests/test_audit_fixes.py)

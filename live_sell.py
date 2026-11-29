@@ -122,6 +122,9 @@ def _predicted_recommendation(crop: str, origin: str) -> dict | None:
         "net_profit_per_qtl": best["net_profit_per_qtl"],
         "buy_price_rs_qtl": best["buy_price_rs_qtl"],
         "distance_km": best["distance_km"],
+        # Every trip loses money after costs (gain over selling at the origin is negative):
+        # the model's advice is to sell locally, not at sell_at.
+        "sell_local": float(best["net_profit_per_qtl"]) < 0,
     }
 
 

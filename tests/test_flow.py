@@ -123,11 +123,9 @@ def test_new_question_replaces_the_open_one():
 def test_profit_question_keeps_prices_through_the_flow():
     msg = "I bought tomato at 1800. Profit if I sell in Delhi at 2200?"
     r = ask(msg)
-    assert r["options"]["slot"] == "quantity"
-    h = _turn([], msg, r)
-    r = ask("10 quintal", "en", h, pending=r["pending"])
-    h = _turn(h, "10 quintal", r)
+    # Buy and sell prices given: a per-quintal answer needs no quantity, only the origin (distance).
     assert r["options"]["slot"] == "origin"
+    h = _turn([], msg, r)
     r = ask("📍 Jalandhar", "en", h, pending=r["pending"])
     calc = next(t for t in r["tool_results"] if t["tool"] == "calculate_profit")
     assert calc["args"]["buy_price"] == 1800 and calc["args"]["sell_price"] == 2200

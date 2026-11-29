@@ -66,6 +66,15 @@ def _pick_context(tool_results: list):
     crop = origin = focus = None
     for tr in tool_results or []:
         name, args, res = tr.get("tool"), tr.get("args") or {}, tr.get("result") or {}
+        if name == "get_live_sell_options" and isinstance(res, dict) and "error" not in res:
+            # No live price today (else the live card is used): the card shows the model's
+            # prediction for this crop and origin, the same fallback the reply gives.
+            c = canonical_crop(res.get("crop") or args.get("crop"))
+            if c:
+                crop = c
+                origin = canonical_mandi(res.get("origin_mandi") or args.get("origin_mandi"),
+                                         SUPPORTED_BUY_MANDIS) or origin
+            continue
         if name not in CARD_TOOLS or not isinstance(res, dict) or "error" in res:
             continue
         c = canonical_crop(res.get("crop") or args.get("crop"))
@@ -87,6 +96,30 @@ def _pick_context(tool_results: list):
     if rec and rec.get("crop") != crop:
         rec = None  # the last tool was about another crop
     return crop, origin, rec, focus
+
+
+def local_sale(rec) -> dict | None:
+    """
+    "Sell locally" advice when every trip loses money after costs.
+
+    In the recommendation data net_profit_per_qtl = (sell - price at the origin mandi) - costs,
+    i.e. the gain over selling at the farmer's own mandi. If even the best mandi is negative,
+    selling locally (at buy_price_rs_qtl, the origin's latest price) is the better choice.
+    Returns {"mandi", "price_rs_qtl", "best_trip"} (numbers copied from the tool result) or None.
+    """
+    if not isinstance(rec, dict) or "error" in rec or not rec.get("options"):
+        return None
+    opts = [o for o in rec["options"] if o.get("sell_at") in SUPPORTED_MANDIS]
+    if not opts:
+        return None
+    best = max(opts, key=lambda o: float(o["net_profit_per_qtl"]))
+    try:
+        price = float(best.get("buy_price_rs_qtl"))
+    except (TypeError, ValueError):
+        return None
+    if float(best["net_profit_per_qtl"]) >= 0 or price <= 0:
+        return None
+    return {"mandi": rec.get("origin_mandi") or DEFAULT_BUY_MANDI, "price_rs_qtl": price, "best_trip": best}
 
 
 def _option_row(o: dict, lang: str, qty) -> dict:
@@ -121,6 +154,19 @@ def _summary(card: dict, lang: str) -> str:
     best = card["best"]
     focus = card.get("focus")
     b = focus or best  # "aur Delhi mein?" -> speak about Delhi first
+    sl = card.get("sell_local")
+    if sl and not focus:
+        head = t(lang, "card_summary_local", crop=card["crop_label"], origin=sl["label"], price=sl["price_inr"])
+        card["summary_head"] = head
+        card["summary_tail"] = ""
+        card["summary_net_key"] = "sell_local"
+        tpl = t(lang, "card_summary_local_total", qty=t(lang, "qty", q="{q}"), amt="{amt}")
+        card["summary_total_tpl"] = {"profit": tpl, "loss": tpl}
+        line = head
+        if card.get("quantity_qtl") and "total_profit_inr" in sl:
+            line += " " + t(lang, "card_summary_local_total", qty=t(lang, "qty", q=f"{card['quantity_qtl']:g}"),
+                            amt=sl["total_profit_inr"])
+        return line
     if focus:
         head = t(lang, "card_summary_pick", crop=card["crop_label"], mandi=focus["label"],
                  pword=pw(focus["net_profit_per_qtl"]), profit=_money(abs(focus["net_profit_per_qtl"])))
@@ -174,7 +220,10 @@ def _timing_section(crop: str, origin: str, qty, lang: str):
                 row["total_profit"] = total
                 row["total_profit_inr"] = _money(total)
             rows.append(row)
-        return {"synthetic": res.get("data_source") == "synthetic", "data_source": res.get("data_source"),
+        all_loss = all(float(r["net_profit_per_qtl"]) < 0 for r in res["rows"])
+        return {"all_loss": all_loss,
+                "all_loss_note": t(lang, "tm_all_loss", origin=local_name(origin, lang)) if all_loss else "",
+                "synthetic": res.get("data_source") == "synthetic", "data_source": res.get("data_source"),
                 "advice": res.get("advice", ""), "advice_label": translate_advice(res.get("advice", ""), lang),
                 "best_days_ahead": res.get("best_days_ahead"), "rows": rows}
     except Exception as e:  # optional section: hide it on any problem
@@ -251,6 +300,7 @@ def _live_card(res: dict, message: str, history, lang: str, data_source: str, fo
             "mandi_label": local_name(pred["sell_at"], lang),
             "forecast_price_inr": _money(pred["forecast_price_rs_qtl"]),
             "days": pred.get("days_ahead"),
+            "sell_local": bool(pred.get("sell_local")),
         }
     if res.get("big_gap_mandis"):
         items = ", ".join(t(lang, "ls_gap_item", mandi=local_name(g["mandi"], lang),
@@ -358,6 +408,20 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
                 "mandi": bt.get("best_sell_mandi") or "",
                 "mandi_label": local_name(bt.get("best_sell_mandi") or "", lang),
             }
+
+        sl = local_sale(rec)
+        if sl:
+            # Every trip loses money after costs: the card leads with "sell locally". The local
+            # price is stored as net_profit_per_qtl so the browser's quantity stepper can total it.
+            card["sell_local"] = {
+                "mandi": sl["mandi"], "label": local_name(sl["mandi"], lang),
+                "price": sl["price_rs_qtl"], "price_inr": _money(sl["price_rs_qtl"]),
+                "net_profit_per_qtl": sl["price_rs_qtl"], "net_profit_per_qtl_inr": _money(sl["price_rs_qtl"]),
+            }
+            if qty:
+                total = round(sl["price_rs_qtl"] * qty, 2)
+                card["sell_local"]["total_profit"] = total
+                card["sell_local"]["total_profit_inr"] = _money(total)
 
         local = tool_get_mandi_comparison(crop, origin)
         if isinstance(local, dict) and "error" not in local and local.get("current_price_rs_qtl") is not None:

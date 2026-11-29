@@ -28,7 +28,8 @@ DISCLAIMER = t("en", "disclaimer")
 _INTENTS = [
     ("model_info", ["accurate", "accuracy", "reliable", "trust", "model", "rmse", "r2",
                     "how good", "sahi", "सटीक", "भरोसा", "ਸਹੀ", "ਭਰੋਸਾ"]),
-    ("best_time",  ["when", "best time", "kab", "wait", "hold", "store", "कब", "रुक", "ਕਦੋਂ", "ਰੁਕ"]),
+    ("best_time",  ["when", "best time", "kab", "wait", "hold", "store", "ruk", "intezar", "intzar",
+                    "कब", "रुक", "इंतज़ार", "इंतजार", "ਕਦੋਂ", "ਰੁਕ", "ਉਡੀਕ"]),
     ("cost",       ["cost", "kharcha", "kharch", "expense", "खर्च", "ਖਰਚ", "ਖ਼ਰਚ"]),
     ("profit",     ["profit", "munafa", "munafa", "fayda", "faida", "labh", "kamai", "earn",
                     "मुनाफा", "मुनाफ़ा", "फायदा", "फ़ायदा", "लाभ", "कमाई", "ਮੁਨਾਫ਼ਾ", "ਮੁਨਾਫਾ", "ਫ਼ਾਇਦਾ", "ਫਾਇਦਾ", "ਕਮਾਈ"]),
@@ -46,7 +47,8 @@ _PRICE_WORDS = ["price", "rate", "bhav", "bhaav", "bhaw", "daam", "dam", "mandi 
                 "भाव", "दाम", "रेट", "कीमत", "ਭਾਅ", "ਰੇਟ", "ਕੀਮਤ"]
 
 _QTY_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ)(?![a-z])"
+    r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ"
+    r"|kgs?|kilos?|kilograms?|किलो|ਕਿਲੋ)(?![a-z])"
 )
 _NUM_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
 
@@ -85,6 +87,8 @@ def parse_quantity(text: str):
     qty = float(m.group(1))
     if m.group(2).startswith(("ton", "टन", "ਟਨ")):
         qty *= 10
+    elif m.group(2).startswith(("kg", "kilo", "किलो", "ਕਿਲੋ")):
+        qty = round(qty / 100, 2)  # 1 quintal = 100 kg
     return qty
 
 
@@ -103,14 +107,41 @@ def parse_prices(text: str) -> list:
     return out
 
 
-def _from_history(history, fn):
-    """Latest non-empty fn(user text) from earlier user turns, or None."""
+_HELP_SAMPLES = None
+
+
+def _is_help_text(text: str) -> bool:
+    """True for the bot's help / scope replies, which name a sample crop, mandi and quantity."""
+    global _HELP_SAMPLES
+    if _HELP_SAMPLES is None:
+        from lang_data import LANGS
+        _HELP_SAMPLES = [t(lg, "help").split("\n")[-1] for lg in LANGS]
+    return any(s in text for s in _HELP_SAMPLES)
+
+
+def _from_history(history, fn, assistant_fn=None):
+    """
+    Latest non-empty value from earlier turns, or None: fn(user text), or, when given,
+    assistant_fn(bot reply). Bot replies repeat the slots the farmer answered with a bare tap or
+    number ("10", "📍 Amritsar"), and the browser only sends the last 10 messages, so the farmer's
+    first question may already be gone.
+    """
     for h in reversed(history or []):
+        text = h.get("content", "") or ""
         if h.get("role") == "user":
-            v = fn(h.get("content", ""))
-            if v:
-                return v
+            v = fn(text)
+        elif assistant_fn is not None and h.get("role") == "assistant" and not _is_help_text(text):
+            v = assistant_fn(text)
+        else:
+            continue
+        if v:
+            return v
     return None
+
+
+def _one(found: list):
+    """The single item of a list, else None (a reply listing several crops/mandis says nothing about this one)."""
+    return found if len(found) == 1 else None
 
 
 def parse(message: str, history: list | None = None, lang: str = "en", override: dict | None = None) -> dict:
@@ -123,15 +154,20 @@ def parse(message: str, history: list | None = None, lang: str = "en", override:
     crops = find_crops(message)
     mandis = find_mandis(message)
     if not crops and history:
-        crops = _from_history(history, find_crops) or []
+        crops = _from_history(history, find_crops, lambda txt: _one(find_crops(txt))) or []
+
+    def _origin(txt):
+        return next((m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS), None)
+
     origin = next((m for m in mandis if m in SUPPORTED_BUY_MANDIS), None)
     if origin is None and history:
         origin = _from_history(
-            history, lambda txt: next((m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS), None))
+            history, _origin,
+            lambda txt: (_one([m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS]) or [None])[0])
     sell = next((m for m in mandis if m in SUPPORTED_SELL_MANDIS), None)
     qty = parse_quantity(message)
     if qty is None and history:
-        qty = _from_history(history, parse_quantity)
+        qty = _from_history(history, parse_quantity, parse_quantity)
     intent, matched = detect_intent(message, explicit=True)
     if not matched and sell:
         intent = "mandi_profit"  # "aur Delhi mein?": numbers for that one mandi
@@ -219,6 +255,10 @@ def _where_to_sell(p, tools, results):
         lines.append(t(L, "assume_origin", origin=_n(origin, L)))
     lines.append(t(L, "head_from", crop=_n(p["crop"], L), origin=_n(origin, L),
                    qty=f" ({_qty_txt(qty, L)})" if qty else ""))
+    from chat_cards import local_sale
+    local = local_sale(res)
+    if local:
+        return _footer(lines + _local_lines(local, opts, qty, L), L)
     lines.append(t(L, "best_line", mandi=_n(best["sell_at"], L),
                    price=_money(best["forecast_price_rs_qtl"]), buy=_money(best["buy_price_rs_qtl"]),
                    km=best["distance_km"], days=_days(best["days_held"], L),
@@ -226,8 +266,6 @@ def _where_to_sell(p, tools, results):
                    profit=_money(abs(best["net_profit_per_qtl"]))))
     if qty:
         lines.append(_total_line(best["net_profit_per_qtl"], qty, L))
-    if best["net_profit_per_qtl"] < 0:
-        lines.append(t(L, "all_loss"))
     if len(opts) > 1:
         lines.append(t(L, "other_mandis"))
         for o in opts[1:]:
@@ -242,6 +280,37 @@ def _where_to_sell(p, tools, results):
                 if bt.get("best_sell_date") else "")
         lines.append(t(L, "best_time_short", advice=translate_advice(bt["advice"], L), when=when))
     return _footer(lines, L)
+
+
+def _local_lines(local, opts, qty, L) -> list:
+    """
+    Every trip loses money after costs: lead with "sell locally" at the origin's latest price,
+    then show how much less each mandi would give (all numbers from the recommendation result).
+    """
+    origin = _n(local["mandi"], L)
+    lines = [t(L, "local_best", origin=origin, price=_money(local["price_rs_qtl"]))]
+    if qty:
+        lines.append(t(L, "local_total", qty=_qty_txt(qty, L), amt=_money(round(local["price_rs_qtl"] * qty, 2))))
+    lines.append(t(L, "local_vs_head", origin=origin))
+    for o in opts:
+        lines.append("- " + t(L, "local_vs_line", mandi=_n(o["sell_at"], L), price=_money(o["forecast_price_rs_qtl"]),
+                              km=o["distance_km"], days=_days(o["days_held"], L),
+                              amt=_money(abs(o["net_profit_per_qtl"]))))
+    if qty:
+        trip = local["best_trip"]
+        lines.append(t(L, "local_vs_total", mandi=_n(trip["sell_at"], L), qty=_qty_txt(qty, L),
+                       amt=_money(abs(round(float(trip["net_profit_per_qtl"]) * qty, 2)))))
+    return lines
+
+
+def _local_note(origin, buy_price, net, L) -> list:
+    """One line for a single route that loses money: selling at the origin gives more."""
+    try:
+        if float(net) < 0 and float(buy_price) > 0:
+            return [t(L, "local_note", origin=_n(origin, L), price=_money(buy_price))]
+    except (TypeError, ValueError):
+        pass
+    return []
 
 
 def _sell_today(p, tools, results):
@@ -295,7 +364,10 @@ def _sell_today(p, tools, results):
     if res.get("mandis_not_reached"):
         lines.append(t(L, "ls_unreached", names=", ".join(_n(m, L) for m in res["mandis_not_reached"])))
     pred = res.get("prediction")
-    if pred:
+    if pred and pred.get("sell_local"):
+        label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
+        lines.append(t(L, "ls_pred_local", label=label, origin=_n(origin, L)))
+    elif pred:
         label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
         lines.append(t(L, "ls_pred", label=label, mandi=_n(pred["sell_at"], L),
                        price=_money(pred["forecast_price_rs_qtl"]), days=_days(pred["days_ahead"], L)))
@@ -323,6 +395,24 @@ def _best_time(p, tools, results):
         lines.append(t(L, "assume_origin", origin=_n(origin, L)))
     lines.append(t(L, "bt_head", crop=_n(p["crop"], L), origin=_n(origin, L),
                    advice=translate_advice(bt["advice"], L)))
+    from chat_cards import local_sale
+    local = local_sale(res)
+    try:
+        bt_loss = float(bt.get("expected_profit")) < 0
+    except (TypeError, ValueError):
+        bt_loss = False
+    if local or bt_loss:
+        # No day and no mandi beats selling at the origin now: say so instead of "Delhi, -₹557".
+        price = local["price_rs_qtl"] if local else None
+        if price is None:
+            price = next((o["buy_price_rs_qtl"] for o in res.get("options", [])), None)
+        if price:
+            lines.append(t(L, "local_time", origin=_n(origin, L), price=_money(price)))
+            if p["quantity_qtl"]:
+                lines.append(t(L, "local_total", qty=_qty_txt(p["quantity_qtl"], L),
+                               amt=_money(round(float(price) * p["quantity_qtl"], 2))))
+            lines += _timing(p, origin, tools, results)
+            return _footer(lines, L)
     if bt.get("best_sell_date"):
         lines.append(t(L, "bt_date", date=bt["best_sell_date"], mandi=_n(bt.get("best_sell_mandi", ""), L)))
     if bt.get("expected_profit") not in (None, ""):
@@ -388,6 +478,7 @@ def _cost(p, tools, results):
     lines.append(t(L, "pc_net", pword_cap=pword[:1].upper() + pword[1:], amt=_money(abs(res["net_profit_per_qtl"]))))
     if p["quantity_qtl"]:
         lines.append(_total_line(res["net_profit_per_qtl"], p["quantity_qtl"], L))
+    lines += _local_note(origin, opt["buy_price_rs_qtl"], res["net_profit_per_qtl"], L)
     return _footer(lines, L)
 
 
@@ -469,6 +560,7 @@ def _profit_for_mandi(p, tools, results):
                    profit=_money(abs(opt["net_profit_per_qtl"]))))
     if p["quantity_qtl"]:
         lines.append(_total_line(opt["net_profit_per_qtl"], p["quantity_qtl"], L))
+    lines += _local_note(origin, opt["buy_price_rs_qtl"], opt["net_profit_per_qtl"], L)
     return _footer(lines, L)
 
 
@@ -490,7 +582,11 @@ def _model_info(p, tools, results):
         t(L, "model_r2", r2=res["r2_score"]),
     ]
     if res.get("mape_pct") not in (None, "", "N/A"):
-        lines.append(t(L, "model_mape", p=res["mape_pct"]))
+        try:
+            mape = f"{float(res['mape_pct']):.1f}"
+        except (TypeError, ValueError):
+            mape = res["mape_pct"]
+        lines.append(t(L, "model_mape", p=mape))
     if res.get("pick_accuracy_pct") not in (None, "", "N/A"):
         lines.append(t(L, "model_pick", p=res["pick_accuracy_pct"]))
     return _footer(lines, L)

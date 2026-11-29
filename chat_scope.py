@@ -293,6 +293,21 @@ def excluded_reply(crop: str, mandi: str, lang: str = "en", excluded: set | None
     return t(lang, "excluded", ok=ok_txt, **names)
 
 
+def excluded_punjab_reply(crop: str, lang: str = "en", excluded: set | None = None) -> str:
+    from lang_data import t
+    excluded = excluded_pairs() if excluded is None else excluded
+    ok = supported_mandis_for(crop, excluded)
+    if not ok:
+        return t(lang, "excluded_none", crop=local_name(crop, lang), mandi=local_name(DEFAULT_BUY_MANDI, lang))
+    sep = ", "
+    if lang == "en":
+        ok_txt = ok[0] if len(ok) == 1 else ", ".join(ok[:-1]) + " or " + ok[-1]
+    else:
+        ok_txt = sep.join(local_name(m, lang) for m in ok)
+    return t(lang, "excluded_punjab", crop=local_name(crop, lang),
+             mandis=sep.join(local_name(m, lang) for m in SUPPORTED_BUY_MANDIS), ok=ok_txt)
+
+
 def series_check(message: str, history: list | None = None, lang: str = "en",
                  override: dict | None = None) -> str | None:
     """
@@ -315,6 +330,12 @@ def series_check(message: str, history: list | None = None, lang: str = "en",
     if override and override.get("origin_mandi"):
         mandis = [override["origin_mandi"]] + mandis
     if not mandis:
+        if p.get("intent") in ("live_price", "model_info"):
+            return None  # today's price in every mandi needs no origin mandi
+        if not p.get("origin_mandi") and all((crop, m) in excluded for m in SUPPORTED_BUY_MANDIS):
+            # No origin given and the crop has no real data at any Punjab mandi (e.g. Wheat):
+            # say that, instead of naming the assumed default mandi as if the farmer had chosen it.
+            return excluded_punjab_reply(crop, lang, excluded)
         mandis = [p.get("origin_mandi") or DEFAULT_BUY_MANDI]
     for m in mandis:
         if (crop, m) in excluded:

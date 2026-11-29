@@ -1518,7 +1518,32 @@ def page_html():
     qrow.appendChild(minus); qrow.appendChild(qin); qrow.appendChild(plus);
     box.appendChild(qrow);
 
-    // Best mandi (highlighted)
+    // Every trip loses money after costs: lead with "sell locally" (numbers from the card JSON)
+    const sl = card.sell_local;
+    if (sl) {
+      const lb = el('div', 'ac-best');
+      lb.appendChild(el('div', 'ac-k', CL('sell_local')));
+      lb.appendChild(el('div', 'ac-mandi', '🏪 ' + sl.label));
+      const lnums = el('div', 'ac-nums');
+      const l1 = el('div');
+      l1.appendChild(el('div', 'ac-v', sl.price_inr));
+      l1.appendChild(el('div', 'ac-l', CL('local_price_lbl')));
+      lnums.appendChild(l1);
+      const l2 = el('div'), l2v = el('div', 'ac-v'), l2l = el('div', 'ac-l');
+      l2.appendChild(l2v); l2.appendChild(l2l); lnums.appendChild(l2);
+      updaters.push(q => {
+        const tot = totalFor(sl, q, card);
+        l2.style.display = tot ? '' : 'none';
+        if (!tot) return;
+        l2v.textContent = tot.s;
+        l2l.textContent = fill(CL('local_value'), {q: qtyText(q)});
+      });
+      lb.appendChild(lnums);
+      lb.appendChild(el('div', 'ac-facts', fill(CL('trip_less'), {mandi: card.best.label, amt: unsign(card.best.net_profit_per_qtl_inr)})));
+      box.appendChild(lb);
+    }
+
+    // Best mandi (highlighted); hidden when the card leads with "sell locally"
     const b = card.best;
     const loss = Number(b.net_profit_per_qtl) < 0;
     const best = el('div', 'ac-best' + (loss ? ' loss' : ''));
@@ -1548,7 +1573,7 @@ def page_html():
         CL('sell_price') + ' ' + b.forecast_price_inr + CL('per_q') + ' · ' +
         b.distance_km + ' ' + CL('km') + ' · ' + b.days_held + ' ' + CL('days')));
     }
-    box.appendChild(best);
+    if (!sl) box.appendChild(best);
 
     // Live card: mandis with no Agmarknet price today, the model's prediction, the gap note
     if (card.live && card.no_price_today && card.no_price_today.length) {
@@ -1567,7 +1592,8 @@ def page_html():
       const pr = card.predicted;
       const r = el('div', 'ac-row');
       r.appendChild(el('b', null, '🔮 ' + CL(pr.synthetic ? 'prediction' : 'prediction_real') + ': '));
-      r.appendChild(document.createTextNode(pr.mandi_label + ' · ' + pr.forecast_price_inr + CL('per_q')));
+      r.appendChild(document.createTextNode(pr.sell_local ? fill(CL('sell_local'), {})
+                                                         : pr.mandi_label + ' · ' + pr.forecast_price_inr + CL('per_q')));
       box.appendChild(r);
     }
     if (card.live && card.gap_note) box.appendChild(el('div', 'ac-row gap', card.gap_note));
@@ -1598,9 +1624,9 @@ def page_html():
       sec.appendChild(tt);
       tm.rows.forEach(r => {
         const neg = Number(r.net_profit_per_qtl) < 0;
-        const row = el('div', 'ac-trow' + (r.is_best ? ' best' : ''));
+        const row = el('div', 'ac-trow' + (r.is_best && !tm.all_loss ? ' best' : ''));
         const when = r.days_ahead === 0 ? CL('timing_today') : fill(CL('timing_in'), {n: r.days_ahead});
-        const w = el('div', 'w', when + (r.is_best ? ' ★ ' + CL('timing_best') : ''));
+        const w = el('div', 'w', when + (r.is_best && !tm.all_loss ? ' ★ ' + CL('timing_best') : ''));
         row.appendChild(w);
         row.appendChild(el('div', 'v' + (neg ? ' neg' : ''), r.net_profit_per_qtl_inr + CL('per_q')));
         row.appendChild(el('div', 's', r.label + (r.date ? ' · ' + r.date : '')));
@@ -1612,6 +1638,7 @@ def page_html():
         });
         sec.appendChild(row);
       });
+      if (tm.all_loss && tm.all_loss_note) sec.appendChild(el('div', 'ac-row', tm.all_loss_note));
       box.appendChild(sec);
     }
 
@@ -1639,13 +1666,13 @@ def page_html():
     const rows = card.comparison || [];
     if (rows.length > 1) {
       const cmp = el('div', 'ac-compare');
-      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL(card.live ? 'compare_live' : 'compare')));
+      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL(card.live ? 'compare_live' : (sl ? 'compare_local' : 'compare'))));
       const maxAbs = Math.max(...rows.map(r => Math.abs(Number(r.net_profit_per_qtl)) || 0), 1);
       rows.forEach(r => {
         const neg = Number(r.net_profit_per_qtl) < 0;
         const line = el('div', 'ac-bar-row');
         const name = el('div', 'ac-bar-name', r.label);
-        if (r.is_best) name.appendChild(el('span', 'ac-tag', '★'));
+        if (r.is_best && !sl) name.appendChild(el('span', 'ac-tag', '★'));
         if (r.is_focus) name.appendChild(el('span', 'ac-tag asked', '?'));
         name.title = r.label;
         line.appendChild(name);
@@ -1706,10 +1733,18 @@ def page_html():
     const lines = [fill(CL('share_head'), {crop: (CROP_ICON[card.crop] || '') + ' ' + card.crop_label})];
     lines.push(q ? fill(CL('share_qty'), {q: qtyText(q), origin: card.origin_label})
                  : fill(CL('share_from'), {origin: card.origin_label}));
-    lines.push(fill(CL('share_best'), {mandi: b.label}));
-    if (card.live) lines.push(fill(CL('share_get'), {amt: b.net_profit_per_qtl_inr}));
-    else lines.push(fill(CL(neg ? 'share_loss' : 'share_net'), {amt: unsign(b.net_profit_per_qtl_inr)}));
-    const tot = totalFor(b, q, card);
+    const sl = card.sell_local;
+    if (sl) {
+      lines.push(fill(CL('share_local'), {origin: sl.label, amt: sl.price_inr}));
+      const lt = totalFor(sl, q, card);
+      if (lt) lines.push(fill(CL('share_local_total'), {q: qtyText(q), amt: lt.s}));
+      lines.push(fill(CL('trip_less'), {mandi: b.label, amt: unsign(b.net_profit_per_qtl_inr)}));
+    } else {
+      lines.push(fill(CL('share_best'), {mandi: b.label}));
+      if (card.live) lines.push(fill(CL('share_get'), {amt: b.net_profit_per_qtl_inr}));
+      else lines.push(fill(CL(neg ? 'share_loss' : 'share_net'), {amt: unsign(b.net_profit_per_qtl_inr)}));
+    }
+    const tot = sl ? null : totalFor(b, q, card);
     if (tot) {
       lines.push(card.live ? fill(CL('share_get_total'), {q: qtyText(q), amt: tot.s})
                            : fill(CL(tot.v < 0 ? 'share_total_loss' : 'share_total'), {q: qtyText(q), amt: unsign(tot.s)}));

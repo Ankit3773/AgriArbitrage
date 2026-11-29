@@ -135,10 +135,13 @@ def resolve(message: str, history: list | None, lang: str, pending=None) -> dict
         return out
 
     ask = None
+    # "Profit if I buy at 1800 and sell at 2200?": the farmer's own prices give a per-quintal
+    # answer, so quantity is optional there (the origin is still asked: it sets the distance).
+    prices_given = intent == "profit" and len(offline_bot.parse_prices(base_text)) >= 2
     if not crop and (intent in CROP_INTENTS):
         ask = "crop"
     elif crop and intent in SLOT_INTENTS:
-        if not qty:
+        if not qty and not prices_given:
             ask = "quantity"
         elif not origin:
             ask = "origin"

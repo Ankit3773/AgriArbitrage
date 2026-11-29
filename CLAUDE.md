@@ -79,6 +79,11 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   answer. Offline `cost` intent. `sell_timing.tool_get_sell_timing` = card `timing` (today/+3/+7; +7 only if
   it is the pipeline's best day, 7-day forecast is not saved). `live_strip.py` + `GET /api/live_strip`.
   Card stepper / WhatsApp share / hands-free are browser-only. `run_chat(..., pending=None)`.
+- Sell locally (audit 2026-11-30): recommendation net = gain over selling at the origin mandi
+  (buy_price = origin's latest price). If every option is negative, `chat_cards.local_sale()` →
+  reply/card/best-time say "sell locally in <origin>"; card key `sell_local`; live_sell
+  `prediction.sell_local`; an LLM reply in that case is replaced by the offline answer.
+  `offline_bot._from_history` also reads bot replies (tapped "10" / bare mandi survive follow-ups).
 
 ### dashboard.py
 - Standard library only: `ThreadingHTTPServer` + `DashboardHandler` on port 8000 (`0.0.0.0`).
