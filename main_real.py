@@ -99,6 +99,11 @@ def main() -> None:
 
     df.to_csv(RESULTS_DIR / "dataset_used.csv", index=False)
 
+    # Crop-specific spoilage (crop_costs.py, sourced) for every net-profit call in modules 5, 3 and 4.
+    import crop_costs
+    crop_costs.install()
+    print(f"  Costs: {crop_costs.SOURCE_NOTE}")
+
     # ── Modules 1, 2, 5, 3, 4 in main.py order ──
     from price_prediction import run_price_prediction
     predictions_df, test_store = run_price_prediction(df, return_backtest=True)
@@ -136,7 +141,7 @@ def main() -> None:
         f"Naive base  : RMSE={m['naive_rmse']}, MAE={m['naive_mae']}, MAPE={m['naive_mape']}%",
         f"Backtest    : AI strategy avg profit Rs {m['avg_profit']}/qtl vs always-Delhi Rs {m['delhi_profit']}/qtl",
         f"Pick accuracy (AI picks same mandi as oracle): {m['pick_acc']}%",
-        "Formula     : Profit = (Sell - Buy) - Distance*0.22 - MandiFee(2%) - Loading(15) - Shrinkage - Holding",
+        "Formula     : Profit = (Sell - Buy) - Distance*0.22 - MandiFee(2%) - Loading(15) - Spoilage(crop, ICAR-CIPHET 2015) - Holding",
         f"Total runtime: {elapsed} sec",
     ]) + "\n"
     (RESULTS_DIR / "progress_summary.txt").write_text(summary_text, encoding="utf-8")

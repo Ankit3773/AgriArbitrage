@@ -61,7 +61,8 @@ def _read_csv(name: str) -> list[dict]:
 # ── Crop / mandi constants synced with config.py & profit_calculator.py ─────
 try:
     from config import ALL_MANDIS, BUY_MANDIS, CROPS, DISTANCES_KM, SELL_MANDIS, get_distance_km
-    from profit_calculator import calculate_net_profit, transit_days_for_distance
+    from profit_calculator import transit_days_for_distance
+    from crop_costs import calculate_net_profit  # sourced per-crop spoilage on top of profit_calculator
     VALID_CROPS  = set(CROPS.keys()) | {"Rice", "Garlic"}
     VALID_MANDIS = set(ALL_MANDIS.keys()) | {"Mumbai", "Ahmedabad", "Lucknow", "Bangalore"}
 except ImportError:

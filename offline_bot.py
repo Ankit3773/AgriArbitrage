@@ -350,6 +350,7 @@ def _sell_today(p, tools, results):
                    lo=_money(best["range_min_rs_qtl"]), hi=_money(best["range_max_rs_qtl"]),
                    km=best["distance_km"], transport=_money(best["transport_cost"]),
                    fee=_money(best["mandi_fee"]), loading=_money(best["loading_cost"]),
+                   spoil=_money(best.get("spoilage_cost", 0)),
                    net=_money(best["net_per_qtl"])))
     if qty:
         lines.append(t(L, "ls_total", qty=_qty_txt(qty, L), amt=_money(best["total_net_rs"])))

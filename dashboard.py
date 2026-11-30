@@ -2425,6 +2425,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     js += "window.AGRIBOT_SCOPE = " + json.dumps(scope, ensure_ascii=False) + ";\n"
                 except Exception as e:
                     logging.error(f"/chat_i18n.js scope error: {e}")
+                try:  # sourced per-crop spoilage (crop_costs.py) for the Profit Calculator panel
+                    from crop_costs import CROP_COSTS
+                    spoil = {c: round((v["transit_loss_pct"] + v["market_loss_pct"]) / 100, 4) for c, v in CROP_COSTS.items()}
+                    js += ("try { const S = " + json.dumps(spoil) + "; for (const c in S) "
+                           "{ if (typeof CROP_PARAMS !== 'undefined' && CROP_PARAMS[c]) CROP_PARAMS[c].shrink = S[c]; } } "
+                           "catch (e) {}\n")
+                except Exception as e:
+                    logging.error(f"/chat_i18n.js crop cost error: {e}")
             except Exception as e:
                 logging.error(f"/chat_i18n.js error: {e}")
                 js = "/* chat strings unavailable */\n"

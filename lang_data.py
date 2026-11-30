@@ -389,7 +389,7 @@ TEMPLATES = {
         # Live sell-today (live_sell.py)
         "ls_head": "**Where to sell {crop} today from {origin}{qty}**",
         "ls_based": "Based on today's real Agmarknet prices ({date}):",
-        "ls_best": "Best: **{place}**: today's price {price}/{u} (range {lo} to {hi}), {km} {km_u}. After transport {transport}, mandi fee {fee} and loading {loading}, you get **{net}/{u}**.",
+        "ls_best": "Best: **{place}**: today's price {price}/{u} (range {lo} to {hi}), {km} {km_u}. After transport {transport}, mandi fee {fee}, loading {loading} and spoilage on the way {spoil}, you get **{net}/{u}**.",
         "ls_total": "For {qty}: about **{amt}** in hand.",
         "ls_next": "Next best:",
         "ls_other": "{place}: {price}/{u}, {km} {km_u}, you get {net}/{u}",
@@ -484,7 +484,7 @@ TEMPLATES = {
         # Live sell-today (live_sell.py)
         "ls_head": "**{origin} से {crop}{qty}: आज कहाँ बेचें**",
         "ls_based": "आज के असली एगमार्कनेट भाव के आधार पर ({date}):",
-        "ls_best": "सबसे अच्छा: **{place}**: आज का भाव {price}/{u} (दायरा {lo} से {hi}), {km} {km_u}। ढुलाई {transport}, मंडी शुल्क {fee} और लदाई {loading} के बाद आपको **{net}/{u}** मिलेंगे।",
+        "ls_best": "सबसे अच्छा: **{place}**: आज का भाव {price}/{u} (दायरा {lo} से {hi}), {km} {km_u}। ढुलाई {transport}, मंडी शुल्क {fee}, लदाई {loading} और रास्ते की खराबी {spoil} के बाद आपको **{net}/{u}** मिलेंगे।",
         "ls_total": "{qty} के लिए: लगभग **{amt}** हाथ में।",
         "ls_next": "अगले अच्छे विकल्प:",
         "ls_other": "{place}: {price}/{u}, {km} {km_u}, आपको {net}/{u}",
@@ -579,7 +579,7 @@ TEMPLATES = {
         # Live sell-today (live_sell.py)
         "ls_head": "**{origin} ਤੋਂ {crop}{qty}: ਅੱਜ ਕਿੱਥੇ ਵੇਚੀਏ**",
         "ls_based": "ਅੱਜ ਦੇ ਅਸਲ ਐਗਮਾਰਕਨੈੱਟ ਭਾਅ ਦੇ ਆਧਾਰ 'ਤੇ ({date}):",
-        "ls_best": "ਸਭ ਤੋਂ ਵਧੀਆ: **{place}**: ਅੱਜ ਦਾ ਭਾਅ {price}/{u} (ਦਾਇਰਾ {lo} ਤੋਂ {hi}), {km} {km_u}। ਢੋਆ-ਢੁਆਈ {transport}, ਮੰਡੀ ਫੀਸ {fee} ਅਤੇ ਲਦਾਈ {loading} ਤੋਂ ਬਾਅਦ ਤੁਹਾਨੂੰ **{net}/{u}** ਮਿਲਣਗੇ।",
+        "ls_best": "ਸਭ ਤੋਂ ਵਧੀਆ: **{place}**: ਅੱਜ ਦਾ ਭਾਅ {price}/{u} (ਦਾਇਰਾ {lo} ਤੋਂ {hi}), {km} {km_u}। ਢੋਆ-ਢੁਆਈ {transport}, ਮੰਡੀ ਫੀਸ {fee}, ਲਦਾਈ {loading} ਅਤੇ ਰਸਤੇ ਦੀ ਖ਼ਰਾਬੀ {spoil} ਤੋਂ ਬਾਅਦ ਤੁਹਾਨੂੰ **{net}/{u}** ਮਿਲਣਗੇ।",
         "ls_total": "{qty} ਲਈ: ਲਗਭਗ **{amt}** ਹੱਥ ਵਿੱਚ।",
         "ls_next": "ਅਗਲੇ ਵਧੀਆ ਵਿਕਲਪ:",
         "ls_other": "{place}: {price}/{u}, {km} {km_u}, ਤੁਹਾਨੂੰ {net}/{u}",

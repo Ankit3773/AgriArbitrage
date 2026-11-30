@@ -258,6 +258,7 @@ def _live_row(o: dict, lang: str, qty) -> dict:
         "transport_cost_inr": _money(o["transport_cost"]),
         "mandi_fee_inr": _money(o["mandi_fee"]),
         "loading_cost_inr": _money(o["loading_cost"]),
+        "spoilage_cost_inr": _money(o.get("spoilage_cost", 0)),
         "net_profit_per_qtl": o["net_per_qtl"],
         "net_profit_per_qtl_inr": _money(o["net_per_qtl"]),
     }

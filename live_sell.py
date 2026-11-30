@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover - keep the chat alive without config.py
     get_distance_km = None
 
 try:
-    from profit_calculator import calculate_net_profit
+    from crop_costs import calculate_net_profit
 except Exception:  # pragma: no cover - profit_calculator needs pandas/matplotlib
     calculate_net_profit = None
 
@@ -66,19 +66,26 @@ def _distance(origin: str, mandi: str) -> int:
 def sell_today_costs(crop: str, origin: str, mandi: str, price: float, distance_km: float) -> dict:
     """
     Per-quintal costs of selling `price` at `mandi` today, from profit_calculator's itemisation
-    (buy_price=0, days_held=0). Net = price - freight - mandi fee - loading (no shrinkage, no holding).
+    (buy_price=0, days_held=0). Net = price - freight - mandi fee - loading - spoilage (crop_costs: transit +
+    market handling loss, only when the crop is moved to another mandi). No holding: sold today.
     """
     if calculate_net_profit is not None:
         r = calculate_net_profit(crop=crop, buy_mandi=origin, sell_mandi=mandi, buy_price=0.0,
                                  sell_price=float(price), distance_km=float(distance_km), days_held=0)
         freight, fee, loading = r["freight_cost"], r["mandi_fee"], r["loading_unloading_cost"]
+        spoil = r["shrinkage_loss"] if "spoilage_pct" in r else 0.0
     else:  # same formula with config.py constants
         freight = round(float(distance_km) * FREIGHT_PER_QTL_KM, 2)
         fee = round(float(price) * MANDI_FEE_PCT, 2)
         loading = round(LOADING_COST_PER_QTL, 2)
-    net = round(float(price) - freight - fee - loading, 2)
-    return {"transport_cost": freight, "mandi_fee": fee, "loading_cost": loading,
-            "total_cost": round(freight + fee + loading, 2), "net_per_qtl": net}
+        try:
+            from crop_costs import spoilage_cost
+            spoil = spoilage_cost(crop, price, distance_km)
+        except Exception:  # pragma: no cover
+            spoil = 0.0
+    net = round(float(price) - freight - fee - loading - spoil, 2)
+    return {"transport_cost": freight, "mandi_fee": fee, "loading_cost": loading, "spoilage_cost": spoil,
+            "total_cost": round(freight + fee + loading + spoil, 2), "net_per_qtl": net}
 
 
 def _predicted_price(crop: str, mandi: str):
@@ -199,8 +206,8 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
         "origin_mandi": origin,
         "quantity_qtl": qty,
         "source": "Agmarknet (data.gov.in)",
-        "method": "net per quintal = today's modal price - transport (km x freight) - mandi fee - loading; "
-                  "no holding or shrinkage (sold today)",
+        "method": "net per quintal = today's modal price - transport (km x freight) - mandi fee - loading "
+                  "- crop spoilage in transit (ICAR-CIPHET 2015, only if moved); no holding (sold today)",
         "api_ok": bool(live.get("api_ok")),
         "failed_states": live.get("failed_states") or [],
     }

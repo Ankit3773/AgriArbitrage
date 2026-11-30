@@ -207,7 +207,8 @@ def test_farmer_form_gets_followups():
 # ── Sell today vs wait ───────────────────────────────────────────────────────
 def test_sell_timing_numbers_come_from_profit_calculator():
     import sell_timing
-    from profit_calculator import calculate_net_profit, transit_days_for_distance
+    from crop_costs import calculate_net_profit
+    from profit_calculator import transit_days_for_distance
     res = sell_timing.tool_get_sell_timing("Onion", "Amritsar")
     rows = {r["key"]: r for r in res["rows"]}
     # fixture best day is 1 ("Sell now"): today's row is the pipeline's own result

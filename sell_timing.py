@@ -69,7 +69,8 @@ def tool_get_sell_timing(crop: str, origin_mandi: str = "Amritsar") -> dict:
     def computed(price_key: str, wait_extra: int):
         """Best net profit over the sell mandis for one price column (best_time_to_sell rule)."""
         try:
-            from profit_calculator import calculate_net_profit, transit_days_for_distance
+            from profit_calculator import transit_days_for_distance
+            from crop_costs import calculate_net_profit
         except ImportError:
             return None
         best = None
