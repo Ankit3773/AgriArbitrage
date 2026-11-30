@@ -12,7 +12,6 @@ import tts_server
 def _google_only_by_default(monkeypatch):
     # The Google-engine tests must not reach a real edge-tts install on the dev machine.
     monkeypatch.setenv("TTS_ENGINE", "google")
-    monkeypatch.setattr(tts_server, "_edge_names", None)
     tts_server._cache.clear()
 
 

@@ -27,7 +27,7 @@ Chrome on the demo laptop** before the class demo, then tick each box.
 **Natural (neural) voice setup, once:** `source .venv/bin/activate && pip install edge-tts`, then
 restart the dashboard. `python3 tts_server.py` should now print `OK via edge (en-IN-NeerjaExpressiveNeural)`
 for en and `OK via edge (hi-IN-SwaraNeural)` for hi; play the three `tts_check_*.mp3` files to listen.
-Punjabi prints `via google` unless a `pa-IN` neural voice is available; to hear Punjabi in the natural
+Punjabi prints `via google` (the free Edge list has no Punjabi neural voice); to hear Punjabi in the natural
 Hindi voice instead, set `TTS_VOICE_PA=hi-IN-SwaraNeural` in `.env` and compare. In DevTools → Network,
 each `tts` response has an `X-TTS-Engine` header (`edge` or `google`).
 

@@ -72,8 +72,8 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   `cleanForSpeech(text, lang)` says money as words ("1163 rupees 80 paise", same value) and drops
   grouping commas. Voice ranking prefers Google/enhanced voices over compact Mac voices.
 - Neural voice (2026-11-30): `tts_server` engine chain edge -> google (`TTS_ENGINE=auto|edge|google`).
-  Edge = optional `edge-tts` package (en-IN NeerjaExpressive/Neerja, hi-IN Swara; pa-IN neural if listed,
-  else Google Punjabi; `TTS_VOICE_PA=hi-IN-SwaraNeural` reads Punjabi via transliteration). Response header
+  Edge = optional `edge-tts` (installed 2026-11-30, v7.4.1; en-IN NeerjaExpressive, hi-IN Swara, ~2 s/sentence;
+  free list has no pa-IN neural voice, so Punjabi = Google; `TTS_VOICE_PA=hi-IN-SwaraNeural` reads Punjabi via transliteration). Response header
   `X-TTS-Engine`. Browser ranking puts "Natural" voices (Edge browser) first. pip installs are blocked for
   Claude here: the user runs `pip install edge-tts`.
 - Cards (phase 5): `chat_cards.build_card()` turns tool JSON into `run_chat(...)["card"]`; farmer-mode form

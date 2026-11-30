@@ -94,14 +94,13 @@ def _fetch(part, tl, tld):
 EDGE_VOICES = {
     "en": ["en-IN-NeerjaExpressiveNeural", "en-IN-NeerjaNeural", "en-IN-PrabhatNeural"],
     "hi": ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"],
-    # Punjabi neural voices are not always in the free Edge list; if none is there, Punjabi
-    # uses the Google voice (real Punjabi). TTS_VOICE_PA=hi-IN-SwaraNeural instead reads
-    # Punjabi with the natural Hindi voice (Gurmukhi converted to Devanagari first).
-    "pa": ["pa-IN-VaaniNeural", "pa-IN-OjasNeural"],
+    # The free Edge list has no Punjabi neural voice (checked 2026-11-30), so Punjabi uses the
+    # Google voice (real Punjabi). TTS_VOICE_PA=hi-IN-SwaraNeural instead reads Punjabi with
+    # the natural Hindi voice (Gurmukhi converted to Devanagari first).
+    "pa": [],
 }
 EDGE_RATE = {"en": "+0%", "hi": "-5%", "pa": "-5%"}
 EDGE_TIMEOUT_S = 8
-_edge_names = None          # set of available voice short names, fetched once
 
 
 def _edge_module():
@@ -127,20 +126,14 @@ def _run(coro):
     return asyncio.run(asyncio.wait_for(coro, EDGE_TIMEOUT_S))
 
 
-def _edge_voice(lang, edge_tts):
-    global _edge_names
+def _edge_voice(lang, edge_tts=None):
+    """Voice short name for lang, or None. No network call: the default en/hi voices are known
+    to exist (checked 2026-11-30, edge-tts 7.4.1); a bad name just fails over to Google."""
     override = os.getenv(f"TTS_VOICE_{lang.upper()}", "").strip()
     if override:
         return override
-    if _edge_names is None:
-        try:
-            _edge_names = {v.get("ShortName") for v in _run(edge_tts.list_voices())}
-        except Exception:
-            return None          # list not reachable now; try again next time
-    for name in EDGE_VOICES.get(lang, []):
-        if name in _edge_names:
-            return name
-    return None
+    names = EDGE_VOICES.get(lang) or []
+    return names[0] if names else None
 
 
 def gurmukhi_to_devanagari(s):
