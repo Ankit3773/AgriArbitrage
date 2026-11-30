@@ -24,6 +24,13 @@ Chrome on the demo laptop** before the class demo, then tick each box.
 
 ## 0. Clear voice (server read-aloud)
 
+**Natural (neural) voice setup, once:** `source .venv/bin/activate && pip install edge-tts`, then
+restart the dashboard. `python3 tts_server.py` should now print `OK via edge (en-IN-NeerjaExpressiveNeural)`
+for en and `OK via edge (hi-IN-SwaraNeural)` for hi; play the three `tts_check_*.mp3` files to listen.
+Punjabi prints `via google` unless a `pa-IN` neural voice is available; to hear Punjabi in the natural
+Hindi voice instead, set `TTS_VOICE_PA=hi-IN-SwaraNeural` in `.env` and compare. In DevTools → Network,
+each `tts` response has an `X-TTS-Engine` header (`edge` or `google`).
+
 - [ ] Open the chat, send "Where should I sell 10 quintal potato from Amritsar?".
 - [ ] The reply is read in a **clear** Indian English voice (not the muffled Mac voice). In DevTools →
       Network you see `tts` requests returning `audio/mpeg`.

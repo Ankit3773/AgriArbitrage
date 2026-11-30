@@ -2019,9 +2019,11 @@ def page_html():
       let sc = (l === want) ? 4 : (l.split('-')[0] === base ? 2 : 0);
       if (!sc) return;
       const name = v.name || '';
-      // Chrome's online "Google ..." voices are much clearer than the small built-in Mac voices.
-      if (/google/i.test(name)) sc += 3;
-      else if (/enhanced|premium|natural|neural|online/i.test(name)) sc += 2;
+      // Neural "Natural" voices (Microsoft Edge browser) sound most human; Chrome's online
+      // "Google ..." voices are next; both beat the small built-in Mac voices.
+      if (/natural|neural/i.test(name)) sc += 4;
+      else if (/google/i.test(name)) sc += 3;
+      else if (/enhanced|premium|online/i.test(name)) sc += 2;
       if (v.localService === false) sc += 1;
       if (sc > bestScore) { best = v; bestScore = sc; }
     });
@@ -2574,16 +2576,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     lang = "en"
                 import tts_server
                 client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
-                audio = tts_server.synthesize(text, lang) if tts_server.allow(client_ip) else None
+                audio, engine = (tts_server.synthesize_with_engine(text, lang)
+                                 if tts_server.allow(client_ip) else (None, None))
             except Exception as e:
                 logging.error(f"/api/tts error: {e}")
-                audio = None
+                audio, engine = None, None
             if not audio:
                 self.send_json({"error": "tts unavailable"}, status=503)
                 return
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg")
             self.send_header("Content-Length", str(len(audio)))
+            self.send_header("X-TTS-Engine", str(engine))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(audio)
