@@ -146,6 +146,7 @@ UI_STRINGS = {
         "stop_speaking_title": "Stop reading",
         "pa_voice_note": "ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.",
         "tts_replace": TTS_REPLACE,
+        "tts_rupee": "rupees", "tts_paise": "paise", "tts_minus": "minus",
         # Cards + farmer mode (phase 5). Labels only: every number comes from the card JSON.
         "card": {
             "for_qty": "{q} quintal", "from": "from {origin}",
@@ -213,6 +214,7 @@ UI_STRINGS = {
         "stop_speaking_title": "पढ़ना बंद करें",
         "pa_voice_note": "ℹ️ इस डिवाइस पर पंजाबी आवाज़ नहीं है, इसलिए पंजाबी जवाब हिंदी आवाज़ में पढ़े जाएंगे।",
         "tts_replace": TTS_REPLACE,
+        "tts_rupee": "रुपये", "tts_paise": "पैसे", "tts_minus": "माइनस",
         "card": {
             "for_qty": "{q} क्विंटल", "from": "{origin} से",
             "best_mandi": "सबसे अच्छी मंडी", "net_per_qtl": "शुद्ध मुनाफ़ा / क्विंटल",
@@ -279,6 +281,7 @@ UI_STRINGS = {
         "stop_speaking_title": "ਪੜ੍ਹਨਾ ਬੰਦ ਕਰੋ",
         "pa_voice_note": "ℹ️ ਇਸ ਡਿਵਾਈਸ ਤੇ ਪੰਜਾਬੀ ਆਵਾਜ਼ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਪੰਜਾਬੀ ਜਵਾਬ ਹਿੰਦੀ ਆਵਾਜ਼ ਵਿੱਚ ਪੜ੍ਹੇ ਜਾਣਗੇ।",
         "tts_replace": TTS_REPLACE,
+        "tts_rupee": "ਰੁਪਏ", "tts_paise": "ਪੈਸੇ", "tts_minus": "ਮਾਇਨਸ",
         "card": {
             "for_qty": "{q} ਕੁਇੰਟਲ", "from": "{origin} ਤੋਂ",
             "best_mandi": "ਸਭ ਤੋਂ ਵਧੀਆ ਮੰਡੀ", "net_per_qtl": "ਸ਼ੁੱਧ ਮੁਨਾਫ਼ਾ / ਕੁਇੰਟਲ",

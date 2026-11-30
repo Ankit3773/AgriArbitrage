@@ -1152,6 +1152,7 @@ def page_html():
     replay_title: 'Read this reply aloud', stop_speaking_title: 'Stop reading',
     pa_voice_note: 'ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.',
     tts_replace: [['/qtl', ' per quintal'], ['qtl', 'quintal']],
+    tts_rupee: 'rupees', tts_paise: 'paise', tts_minus: 'minus',
     card: {for_qty: '{q} quintal', from: 'from {origin}', best_mandi: 'Best mandi',
            net_per_qtl: 'Net profit / quintal', net_loss_per_qtl: 'Net loss / quintal',
            total: 'Total for {q} quintal', total_loss: 'Total loss for {q} quintal',
@@ -2008,7 +2009,7 @@ def page_html():
     try { ttsVoices = window.speechSynthesis.getVoices() || []; } catch (e) { ttsVoices = []; }
   }
 
-  // Best voice for a BCP-47 code: exact (hi-IN) > same language (hi-*), Google voices preferred.
+  // Best voice for a BCP-47 code: language match first, then Google / enhanced / online voices.
   function findVoice(code) {
     if (!ttsVoices.length) loadVoices();
     const want = code.toLowerCase(), base = want.split('-')[0];
@@ -2017,7 +2018,11 @@ def page_html():
       const l = String(v.lang || '').replace('_', '-').toLowerCase();
       let sc = (l === want) ? 4 : (l.split('-')[0] === base ? 2 : 0);
       if (!sc) return;
-      if (/google/i.test(v.name || '')) sc += 1;
+      const name = v.name || '';
+      // Chrome's online "Google ..." voices are much clearer than the small built-in Mac voices.
+      if (/google/i.test(name)) sc += 3;
+      else if (/enhanced|premium|natural|neural|online/i.test(name)) sc += 2;
+      if (v.localService === false) sc += 1;
       if (sc > bestScore) { best = v; bestScore = sc; }
     });
     return best;
@@ -2055,8 +2060,17 @@ def page_html():
     return out.replace(/\u0938\u093C/g, '\u0936');   // s + nukta -> sha
   }
 
-  // Strip markdown, links and emoji; expand unit abbreviations. Never touches digits.
-  function cleanForSpeech(text) {
+  // Text in the reply's own language (not the picker's), for spoken words like "rupees".
+  function LL(lang, key) {
+    const t = CHAT_I18N[lang] || {};
+    return (t[key] !== undefined) ? t[key] : L(key);
+  }
+
+  // Make a reply easy to hear: strip markdown, links and emoji; say money as words
+  // ("₹1,23,456.50" -> "123456 rupees 50 paise", same value); drop digit-grouping commas;
+  // brackets become pauses; expand unit abbreviations. No number is ever changed.
+  function cleanForSpeech(text, lang) {
+    const lg = lang || chatLang;
     let t = String(text || '');
     t = t.replace(/https?:\/\/\S+/g, ' ');
     t = t.replace(/\*\*|__|`+/g, '');
@@ -2065,8 +2079,20 @@ def page_html():
     t = t.replace(/[*_~|>#]/g, ' ');
     if (EMOJI_RE) t = t.replace(EMOJI_RE, '');
     t = t.replace(/[\uFE0F\u200D\u20E3]/g, '');
+    t = t.replace(/(^|[\s(:=])[-\u2212](?=\s?(?:\u20B9|Rs))/g, '$1' + LL(lg, 'tts_minus') + ' ');
+    t = t.replace(/(?:\u20B9|\bRs\.?)\s?(\d[\d,]*)(?:\.(\d{1,2}))?/g, (m, whole, dec) => {
+      let s = whole.replace(/,/g, '') + ' ' + LL(lg, 'tts_rupee');
+      if (dec) {
+        const paise = parseInt((dec + '0').slice(0, 2), 10);
+        if (paise) s += ' ' + paise + ' ' + LL(lg, 'tts_paise');
+      }
+      return s;
+    });
+    t = t.replace(/(\d),(?=\d{2,3}\b)/g, '$1');
+    t = t.replace(/[()[\]{}]/g, ', ');
     (L('tts_replace') || []).forEach(pair => { t = t.split(pair[0]).join(pair[1]); });
-    return t.replace(/[ \t]+/g, ' ');
+    t = t.replace(/[ \t]+/g, ' ').replace(/ ,/g, ',').replace(/,(\s*,)+/g, ',').replace(/,\s*([.!?:;\u0964])/g, '$1').replace(/^[\s,]+|[\s,]+$/g, '');
+    return t;
   }
 
   // Sentence-sized chunks (Chrome cuts off long utterances). A full stop only ends a
@@ -2091,7 +2117,7 @@ def page_html():
       const ch = t[i];
       if (ch === '\n') { push(cur); cur = ''; continue; }
       cur += ch;
-      if ('.!?।॥'.indexOf(ch) >= 0 && (i + 1 >= t.length || /\s/.test(t[i + 1]))) { push(cur); cur = ''; }
+      if ('.!?\u0964\u0965'.indexOf(ch) >= 0 && (i + 1 >= t.length || /\s/.test(t[i + 1]))) { push(cur); cur = ''; }
     }
     push(cur);
     return out;
@@ -2108,42 +2134,119 @@ def page_html():
   function stopSpeaking() {
     hfListenAfterSpeak = false;
     speakGen++;
+    if (currentAudio) {
+      try { currentAudio.pause(); currentAudio.removeAttribute('src'); } catch (e) { /* ignore */ }
+      currentAudio = null;
+    }
+    speakQueue.forEach(it => {
+      try { if (it.ctl) it.ctl.abort(); } catch (e) { /* ignore */ }
+      if (it.url) { try { URL.revokeObjectURL(it.url); } catch (e) { /* ignore */ } }
+    });
     speakQueue = [];
     currentUtt = null;
     resetSpeakingBtn();
     if (TTS_OK) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
   }
 
+  // ── Server voice (POST /api/tts, tts_server.py): clear Hindi / Punjabi / Indian English.
+  // Used first; on any failure the browser's own speechSynthesis voice takes over.
+  // localStorage agribot_tts_engine = 'browser' forces the browser voice (for comparison).
+  const TTS_ENGINE_KEY = 'agribot_tts_engine';
+  let serverTtsDownUntil = 0, currentAudio = null;
+  function serverTtsOk() {
+    try { if (localStorage.getItem(TTS_ENGINE_KEY) === 'browser') return false; } catch (e) { /* ignore */ }
+    return Date.now() > serverTtsDownUntil && typeof fetch === 'function' && typeof Audio === 'function';
+  }
+  function serverTtsFailed() { serverTtsDownUntil = Date.now() + 120000; }   // retry after 2 min
+  function fetchTts(item, lang) {
+    if (item.p) return item.p;
+    const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    item.ctl = ctl;
+    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 7000);
+    item.p = fetch('/api/tts', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: item.text, lang: lang}), signal: ctl ? ctl.signal : undefined
+    }).then(r => {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('tts ' + r.status);
+      return r.blob();
+    }).then(b => {
+      item.url = URL.createObjectURL(b);
+      return item.url;
+    }, err => { clearTimeout(timer); throw err; });
+    item.p.catch(() => { /* handled where it is played */ });
+    return item.p;
+  }
+
   function speakText(text, lang, btn) {
-    if (!TTS_OK) return false;
+    const useServer = serverTtsOk();
+    if (!TTS_OK && !useServer) return false;
     stopSpeaking();
-    const info = voiceFor(lang || chatLang);
-    let t = cleanForSpeech(text);
-    if (info.translit) t = gurmukhiToDevanagari(t);
-    const chunks = splitChunks(t);
+    lang = lang || chatLang;
+    const chunks = splitChunks(cleanForSpeech(text, lang));
     if (!chunks.length) return false;
+    const gen = speakGen;
+    if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
+    speakQueue = chunks.map(c => ({text: c}));
+    const ctx = {lang: lang, server: useServer, info: TTS_OK ? voiceFor(lang) : null};
+    if (useServer) {                              // start downloading the first two chunks now
+      fetchTts(speakQueue[0], lang);
+      if (speakQueue[1]) fetchTts(speakQueue[1], lang);
+    }
+    // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
+    setTimeout(() => speakNext(gen, ctx), useServer ? 0 : 80);
+    return true;
+  }
+
+  function speakNext(gen, ctx) {
+    if (gen !== speakGen) return;                 // cancelled meanwhile
+    const item = speakQueue.shift();
+    if (item === undefined) { currentUtt = null; resetSpeakingBtn(); onSpeechDone(); return; }
+    const next = () => speakNext(gen, ctx);
+    if (ctx.server && serverTtsOk()) {
+      if (speakQueue[0]) fetchTts(speakQueue[0], ctx.lang);   // prefetch the next chunk
+      fetchTts(item, ctx.lang).then(url => {
+        if (gen !== speakGen) return;
+        const a = new Audio(url);
+        currentAudio = a;
+        let done = false;
+        const finish = (ok) => {
+          if (done) return; done = true;
+          try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+          if (currentAudio === a) currentAudio = null;
+          if (gen !== speakGen) return;
+          if (ok) next(); else speakBrowserChunk(item.text, gen, ctx, next);
+        };
+        a.onended = () => finish(true);
+        a.onerror = () => { serverTtsFailed(); ctx.server = false; finish(false); };
+        const pr = a.play();
+        // Autoplay blocked (no tap yet): use the browser voice for this chunk.
+        if (pr && pr.catch) pr.catch(() => finish(false));
+      }).catch(() => {
+        if (gen !== speakGen) return;
+        serverTtsFailed(); ctx.server = false;
+        speakBrowserChunk(item.text, gen, ctx, next);
+      });
+      return;
+    }
+    speakBrowserChunk(item.text, gen, ctx, next);
+  }
+
+  function speakBrowserChunk(text, gen, ctx, next) {
+    if (gen !== speakGen) return;
+    if (!TTS_OK) { next(); return; }
+    const info = ctx.info || (ctx.info = voiceFor(ctx.lang));
     if (info.fallback && !paNoteShown) {
       paNoteShown = true;
       showVoiceStatus(L('pa_voice_note'), '', 9000);
     }
-    const gen = speakGen;
-    if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
-    speakQueue = chunks;
-    // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
-    setTimeout(() => speakNext(gen, info), 80);
-    return true;
-  }
-
-  function speakNext(gen, info) {
-    if (gen !== speakGen) return;                 // cancelled meanwhile
-    const chunk = speakQueue.shift();
-    if (chunk === undefined) { currentUtt = null; resetSpeakingBtn(); onSpeechDone(); return; }
-    const u = new SpeechSynthesisUtterance(chunk);
+    const u = new SpeechSynthesisUtterance(info.translit ? gurmukhiToDevanagari(text) : text);
     u.lang = info.lang;
     if (info.voice) u.voice = info.voice;
-    u.rate = 0.95;
-    u.onend = () => speakNext(gen, info);
-    u.onerror = () => speakNext(gen, info);       // skip a failed chunk; cancel() bumps gen
+    u.rate = info.lang.indexOf('en') === 0 ? 0.95 : 0.9;   // a little slower for Hindi/Punjabi
+    u.pitch = 1;
+    u.onend = next;
+    u.onerror = next;                             // skip a failed chunk; cancel() bumps gen
     currentUtt = u;                               // keep a reference so Chrome fires onend
     try {
       if (window.speechSynthesis.paused) window.speechSynthesis.resume();
@@ -2153,7 +2256,7 @@ def page_html():
 
   // Auto read-aloud of a new bot message (only when the 🔊 toggle is on).
   function readAloud(wrap) {
-    if (!ttsOn || !TTS_OK || !wrap || !chatOpen) return false;
+    if (!ttsOn || (!TTS_OK && !serverTtsOk()) || !wrap || !chatOpen) return false;
     return speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
   }
 
@@ -2222,7 +2325,7 @@ def page_html():
 
   function initVoice() {
     if (SR) { document.getElementById('chat-mic').style.display = ''; document.getElementById('chat-hf').style.display = ''; }
-    if (!TTS_OK) document.getElementById('chat-panel').classList.add('no-tts');
+    if (!TTS_OK && typeof Audio !== 'function') document.getElementById('chat-panel').classList.add('no-tts');
     if (TTS_OK) {
       loadVoices();
       try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) { /* ignore */ }
@@ -2458,6 +2561,33 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path   = unquote(parsed.path)
+
+        if path == "/api/tts":
+            # Clear server-side voice for read-aloud (tts_server.py). Any failure -> 503 and the
+            # browser falls back to its own speechSynthesis voice.
+            try:
+                length = min(int(self.headers.get("Content-Length", 0)), 8192)
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                text = str(body.get("text", ""))[:600]
+                lang = str(body.get("lang") or "en").strip().lower()
+                if lang not in ("en", "hi", "pa"):
+                    lang = "en"
+                import tts_server
+                client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
+                audio = tts_server.synthesize(text, lang) if tts_server.allow(client_ip) else None
+            except Exception as e:
+                logging.error(f"/api/tts error: {e}")
+                audio = None
+            if not audio:
+                self.send_json({"error": "tts unavailable"}, status=503)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(audio)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(audio)
+            return
 
         if path == "/api/chat":
             # Read body

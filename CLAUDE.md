@@ -66,6 +66,11 @@ Always use `python3` / the `.venv`. `.venv/` must stay in `.gitignore`.
   `stopSpeaking`, `toggleTts`). Voice strings + `TTS_REPLACE` unit expansions live in `lang_data.py`
   `UI_STRINGS`. Punjabi falls back to a Hindi voice via Gurmukhi→Devanagari transliteration.
   Manual test steps: `VOICE_TEST_CHECKLIST.md`.
+- Clear voice (2026-11-30): `tts_server.py` + `POST /api/tts {text, lang}` -> MP3 from Google Translate's
+  speech endpoint via `requests` (no new dependency; real Punjabi voice). Browser plays server audio first,
+  falls back to speechSynthesis on any failure (2 min back-off). `TTS_SERVER=0` disables it.
+  `cleanForSpeech(text, lang)` says money as words ("1163 rupees 80 paise", same value) and drops
+  grouping commas. Voice ranking prefers Google/enhanced voices over compact Mac voices.
 - Cards (phase 5): `chat_cards.build_card()` turns tool JSON into `run_chat(...)["card"]`; farmer-mode form
   goes in as `run_chat(..., form={crop, quantity_qtl, origin_mandi})` (offline bot, no LLM).
   `tool_get_mandi_comparison` feeds the card's local-price row and is not in `TOOL_DEFS`.
