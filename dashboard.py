@@ -969,6 +969,21 @@ def page_html():
     .ac-mini { margin: 3px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }
     .ac-msp { margin-top: 10px; padding: 7px 10px; border-radius: 10px; background: #fffde7;
               border: 1px solid #fff59d; font-size: 12px; line-height: 1.4; }
+    /* Mandi overview card (all crops at one mandi: crop, price, date, source) */
+    .ac-ov { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12.5px; }
+    .ac-ov th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600;
+                padding: 4px 6px; border-bottom: 1px solid var(--border); }
+    .ac-ov td { padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .ac-ov td.pr { font-weight: 800; color: var(--green); white-space: nowrap; }
+    .ac-ov td .mk { display: block; color: var(--muted); font-size: 11px; }
+    .ac-ov tr.last td.pr { color: #8d6e00; }
+    .ac-ov tr.msp td { background: #fffde7; }
+    .ac-src { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 6px; padding: 1px 5px;
+              background: #e8f5e9; color: var(--green); white-space: nowrap; }
+    .ac-src.last { background: #fff8e1; color: #8d6e00; }
+    .ac-src.msp { background: #fff59d; color: #5d4600; }
+    .ac-ov-hi { margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: #e8f5e9;
+                font-size: 12.5px; font-weight: 700; }
     .ac-suno {
       margin-top: 10px; width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer;
       background: var(--bg); border: 2px solid var(--green2); color: var(--green);
@@ -1559,8 +1574,60 @@ def page_html():
     return box;
   }
 
+  // Mandi overview card: crop | price | date | source. Every text and number is a ready string from the server.
+  function renderOverviewCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📋 ' + card.title + ' · ' + card.place));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    if (card.live_note) box.appendChild(el('div', 'ac-status', card.live_note));
+    const table = (rows, withSrc) => {
+      const tbl = el('table', 'ac-ov');
+      const thead = el('tr');
+      (card.cols || []).forEach((c, i) => { if (withSrc || i < 3) thead.appendChild(el('th', null, c)); });
+      tbl.appendChild(thead);
+      rows.forEach(r => {
+        const tr = el('tr', r.src === 'last' ? 'last' : (r.src === 'msp' ? 'msp' : null));
+        const c1 = el('td', null, (r.icon ? r.icon + ' ' : '') + r.label);
+        if (r.market && r.src !== 'msp') c1.appendChild(el('span', 'mk', r.market));
+        tr.appendChild(c1);
+        tr.appendChild(el('td', 'pr', r.price_inr));
+        tr.appendChild(el('td', null, r.date_label));
+        if (withSrc) {
+          const c4 = el('td');
+          if (r.src_label) c4.appendChild(el('span', 'ac-src ' + (r.src || ''), r.src_label));
+          tr.appendChild(c4);
+        }
+        tbl.appendChild(tr);
+      });
+      return tbl;
+    };
+    box.appendChild(table(card.rows || [], true));
+    if (card.highest) box.appendChild(el('div', 'ac-ov-hi', card.highest));
+    if ((card.others || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.others_title));
+      box.appendChild(table(card.others, false));
+      if (card.others_more > 0) box.appendChild(el('div', 'ac-facts', '+' + card.others_more));
+    }
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    if (card.summary) {
+      const sb = el('button', 'ac-suno', CL('suno'));
+      sb.type = 'button';
+      sb.title = CL('suno_title');
+      sb.onclick = () => {
+        if (speakingBtn === sb) { stopSpeaking(); return; }
+        speakText(card.summary, card.lang || chatLang, sb);
+      };
+      box.appendChild(sb);
+    }
+    return box;
+  }
+
   function renderCard(card) {
     if (card && card.type === 'nearby') return renderNearbyCard(card);
+    if (card && card.type === 'overview') return renderOverviewCard(card);
     const box = el('div', 'agri-card');
     if (card._q0 === undefined) card._q0 = card.quantity_qtl || null;
     const updaters = [];                      // re-run when the farmer changes the quantity

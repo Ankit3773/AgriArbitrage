@@ -405,6 +405,74 @@ def _nearby_card(res: dict, lang: str, data_source: str) -> dict:
     }
 
 
+def _overview_result(tool_results: list):
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if tr.get("tool") == "get_mandi_overview" and isinstance(res, dict) and "error" not in res:
+            return res
+    return None
+
+
+def _overview_card(res: dict, lang: str) -> dict:
+    """
+    Card for "which crops / all prices at <mandi>" (mandi_overview.py): a table of crop, price, date
+    and source. Our crops first (live, else last reported), then wheat MSP, then the other commodities
+    reported. Every number is from the get_mandi_overview JSON; every text is localized here.
+    """
+    import mandi_overview as mo
+    import nearest_mandi as nf
+
+    def money(v):
+        return nf._money(v)
+
+    rows = []
+    for o in res.get("our_crops") or []:
+        live = o["source"] == "live"
+        rows.append({"crop": o["crop"], "icon": mo.CROP_ICONS.get(o["crop"], "🌱"),
+                     "label": local_name(o["crop"], lang), "market": o["market"],
+                     "price_inr": money(o["price_rs_qtl"]), "date_label": nf.fmt_date(o["date"], lang),
+                     "src": "live" if live else "last", "src_label": t(lang, "ov_src_live" if live else "ov_src_last")})
+    for c in res.get("missing_crops") or []:
+        rows.append({"crop": c, "icon": mo.CROP_ICONS.get(c, "🌱"), "label": local_name(c, lang), "market": "",
+                     "price_inr": "—", "date_label": "—", "src": "none", "src_label": ""})
+    msp = res.get("msp")
+    if msp:
+        rows.append({"crop": "Wheat", "icon": "🌾", "label": local_name("Wheat", lang) + " MSP",
+                     "market": msp["season"], "price_inr": money(msp["msp_rs_qtl"]), "date_label": msp["season"],
+                     "src": "msp", "src_label": t(lang, "ov_src_msp")})
+    others = [{"label": o["commodity"], "market": o["market"] if len(o["markets"]) == 1 else "",
+               "price_inr": (money(o["price_rs_qtl"]) if len(o["markets"]) == 1 or o["low_rs_qtl"] == o["price_rs_qtl"]
+                             else f"{money(o['low_rs_qtl'])}–{money(o['price_rs_qtl'])}"),
+               "date_label": nf.fmt_date(o["date"], lang), "src_label": t(lang, "ov_src_live")}
+              for o in res.get("others") or []]
+    place = local_name(res["mandi"], lang)
+    hi = res.get("highest")
+    live_note = None
+    if not any(o["source"] == "live" for o in res.get("our_crops") or []):
+        live_note = (t(lang, "ov_live_none", district=local_name(res["district"], lang)) if res.get("api_ok")
+                     else t(lang, "ov_live_down"))
+    return {
+        "type": "overview",
+        "mandi": res["mandi"], "mandi_label": place,
+        "title": t(lang, "ov_card_title", mandi=place),
+        "place": f"{local_name(res['district'], lang)}, {nf.state_name(res['state'], lang)}",
+        "cols": [t(lang, "ov_col_crop"), t(lang, "ov_col_price"), t(lang, "ov_col_date"), t(lang, "ov_col_src")],
+        "rows": rows,
+        "others": others,
+        "others_more": max(0, int(res.get("others_total") or 0) - len(others)),
+        "others_title": (t(lang, "ov_others_title", date=nf.fmt_date(max(o["date"] for o in res["others"]), lang))
+                         if res.get("others") else None),
+        "live_note": live_note,
+        "highest": (t(lang, "ov_highest", crop=local_name(hi["crop"], lang), price=money(hi["price_rs_qtl"]),
+                      market=hi["market"], date=nf.fmt_date(hi["date"], lang)) if hi else None),
+        "msp": mo.msp_text(lang),
+        "source": t(lang, "ov_src"),
+        "summary": mo.summary(res, lang),
+        "data_source": "real",   # Agmarknet prices (live or history), whatever results/ holds
+        "lang": lang,
+    }
+
+
 def _stamp(card):
     """Date for the WhatsApp share text: today's live price date, else today's date."""
     if card is not None:
@@ -428,6 +496,9 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
         nearby = _nearby_result(tool_results)
         if nearby:
             return _stamp(_nearby_card(nearby, lang, data_source))
+        overview = _overview_result(tool_results)
+        if overview:
+            return _stamp(_overview_card(overview, lang))
         live = _live_sell_result(tool_results)
         if live and live.get("crop") in SUPPORTED_CROPS:
             return _stamp(_live_card(live, message, history, lang, data_source, form))

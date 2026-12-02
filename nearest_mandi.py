@@ -464,8 +464,8 @@ def fallback_center(p: dict, message: str, excluded: set | None = None) -> str |
     (from the message, the conversation, or the assumed default).
     """
     crop = p.get("crop")
-    if not crop:
-        return None
+    if not crop or p.get("intent") in ("mandi_overview", "msp", "greeting", "thanks", "help_me", "general"):
+        return None  # questions that need no crop are answered elsewhere (mandi_overview.py, general_chat.py)
     excluded = _excluded() if excluded is None else excluded
     from chat_scope import find_mandis
     named = find_mandis(message)

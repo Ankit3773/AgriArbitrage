@@ -174,7 +174,10 @@ def _gemini_calls_tool(messages, tools, lang, tool_fn):
     assert m, hint
     args = {"crop": m.group(1), "mandi": m.group(2)} | ({"quantity_qtl": float(m.group(3))} if m.group(3) else {})
     out = llm_provider.execute_tool("get_nearby_options", args, tool_fn)
-    return {"reply": "Gemini: Delhi is best (₹99,999).", "tools_used": ["get_nearby_options"],
+    # a real model words each answer differently (the repeat guard replaces a verbatim repeat)
+    reply = ("Gemini: Delhi is best (₹99,999)." if len(messages) <= 2 else
+             "Gemini again: of the nearest mandis with data, Delhi pays most (₹99,999).")
+    return {"reply": reply, "tools_used": ["get_nearby_options"],
             "tool_results": [{"tool": "get_nearby_options", "args": args, "result": out}]}
 
 

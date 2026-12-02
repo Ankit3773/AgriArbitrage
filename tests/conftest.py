@@ -6,6 +6,8 @@ Tests never touch the network or the real results/ folder:
   * DEMO_MODE=1 (offline rule-based bot) unless a test sets up providers itself
   * the live Agmarknet lookup is stubbed to "no live price today"
   * the per-market history (nearest_mandi.py) comes from tests/fixtures/history, "today" = 2026-12-02
+  * the live district rows (mandi overview) are stubbed: Amritsar has today's rows (LIVE_DISTRICT_ROWS),
+    other districts report nothing today, data/processed/real_history.csv is not read
   * the per-IP rate limiter is reset before every test
 """
 import shutil
@@ -30,6 +32,31 @@ def point_results_to(monkeypatch, folder: Path):
     monkeypatch.setattr(chat_scope, "EXCLUSIONS_PATH", folder / "real_data_exclusions.csv")
 
 
+def _row(commodity, market, modal, lo=None, hi=None, district="Amritsar"):
+    return {"commodity": commodity, "market": market, "district": district, "state": "Punjab", "variety": "Other",
+            "min_price_rs_qtl": lo or modal, "max_price_rs_qtl": hi or modal, "modal_price_rs_qtl": modal,
+            "arrival_date": "02/12/2026"}
+
+
+# Today's Agmarknet rows for Amritsar district (shape of live_prices.get_live_district_rows).
+LIVE_DISTRICT_ROWS = {
+    ("Punjab", "Amritsar"): [
+        _row("Potato", "Rayya APMC", 700.0, 600.0, 800.0),
+        _row("Onion", "Rayya APMC", 4020.0, 3800.0, 4200.0),
+        _row("Tomato", "Rayya APMC", 655.0),
+        _row("Cauliflower", "Majitha APMC", 700.0),
+        _row("Cauliflower", "Rayya APMC", 2950.0),
+        _row("Carrot", "Chogawan APMC", 1400.0),
+        _row("Spinach", "Majitha APMC", 700.0),
+    ],
+}
+
+
+def stub_district_rows(state, districts, max_age_days=2):
+    rows = [r for d in districts for r in LIVE_DISTRICT_ROWS.get((state, d), [])]
+    return {"rows": rows, "api_ok": True, "failed": [], "arrival_date": "02/12/2026" if rows else None}
+
+
 @pytest.fixture(autouse=True)
 def offline_env(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "1")
@@ -47,6 +74,9 @@ def offline_env(monkeypatch):
     monkeypatch.setattr(nearest_mandi, "_today", lambda: date(2026, 12, 2))
     monkeypatch.setattr(live_prices, "get_live_region_rows",
                         lambda crop, states: {"rows": [], "failed_states": [], "api_ok": True})
+    monkeypatch.setattr(live_prices, "get_live_district_rows", stub_district_rows)
+    import mandi_overview
+    monkeypatch.setattr(mandi_overview, "REAL_HISTORY_PATH", HISTORY.parent / "no_real_history.csv")
     yield
 
 

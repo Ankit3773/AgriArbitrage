@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import csv
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -439,7 +440,40 @@ def tool_get_nearby_options(crop: str, mandi: str = None, quantity_qtl: float = 
     return _nearby(crop, mandi, quantity_qtl)
 
 
+def tool_get_mandi_overview(mandi: str = None) -> dict:
+    """
+    Every crop price at one mandi (mandi_overview.py): latest live Agmarknet rows for ALL commodities
+    reported in the mandi's district (our 4 crops first), last reported real price for our crops with
+    no trade today, and the wheat MSP reference.
+    """
+    from mandi_overview import tool_get_mandi_overview as _overview
+    return _overview(mandi)
+
+
 TOOL_DEFS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_mandi_overview",
+            "description": (
+                "ALL crops at one mandi, for questions that name no single crop: 'which crops are sold at Amritsar', "
+                "'kaun si fasal bik rahi hai', 'sab fasalon ka bhaav', 'aaj ke rates', 'today's prices in Ludhiana', "
+                "'which crop is costly', and MSP questions. Returns our_crops (Potato, Onion, Tomato, Wheat: price_rs_qtl, "
+                "market, date, source 'live' = Agmarknet today or 'last_reported' = last real price with its date), "
+                "others (every other commodity reported in the mandi's district: price, markets, date), highest "
+                "(highest price), top_crop, and msp (wheat MSP reference; potato, onion and tomato have no MSP)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "mandi": {"type": "string",
+                              "description": ("Mandi: Amritsar, Jalandhar, Ludhiana, Phagwara, Delhi, Chandigarh or "
+                                              "Jaipur. From the message or the conversation; default Amritsar.")}
+                },
+                "required": []
+            }
+        }
+    },
     {
         "type": "function",
         "function": {
@@ -606,6 +640,7 @@ TOOL_FN = {
     "get_live_price":      tool_get_live_price,
     "get_live_sell_options": tool_get_live_sell_options,
     "get_nearby_options":  tool_get_nearby_options,
+    "get_mandi_overview":  tool_get_mandi_overview,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -670,6 +705,17 @@ STRICT RULES:
    (say "last reported" when stale is true), then live_state, then the nearest list (distance, price, date,
    what the farmer gets per quintal and in total) and recommend the one with is_best. For wheat add the msp
    line (msp_rs_qtl, season, source) and that Punjab mandis buy wheat mostly at MSP in April-June.
+13. MANDI OVERVIEW: for questions that name no single crop ("which crops are sold at <mandi>", "kaun si fasal",
+   "sab fasalon ka bhaav", "aaj ke rates", "today's prices", "which crop is costly"), call
+   get_mandi_overview(mandi) with the mandi from the message or the conversation (default Amritsar).
+   NEVER answer these with only "Which crop do you want to sell?". List our_crops first: crop, price per
+   quintal, market, date; for source "last_reported" say "last reported on <date>". Then the msp line, then
+   the other commodities (name, price, date). For "costly" questions lead with 'highest'.
+   MSP questions: use get_mandi_overview's msp (wheat only); potato, onion and tomato have no MSP.
+   These are reported prices, not forecasts: do not add the forecast note (rule 5) to them.
+14. GENERAL MESSAGES: greetings, thanks, "what can you do" and unclear or off-topic messages get a short,
+   warm answer that says what you can do (today's prices of all crops in a mandi, where to sell, profit and
+   cost, sell today or wait) and suggests 2-3 example questions. Never send the same reply twice in a row.
 """
 
 
@@ -706,7 +752,24 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
       "options"      : dict | None — tap buttons when the bot asks for a missing crop / quantity / mandi
       "pending"      : dict | None — the open question; the browser sends it back with the next message
       "followups"    : list — 2-3 contextual next questions [{"label", "text"}]
+      "repeat_guard" : True when the reply was replaced because it repeated the previous one
+
+    Repeat guard: the bot never sends the same (or nearly the same) reply twice in a row. Such a
+    reply goes to an LLM provider instead (when one is configured), else it becomes a "here is what
+    I can do" answer with 3 example questions as chips (general_chat.py).
     """
+    out = _run_chat_once(message, history, client_ip, lang, form, pending)
+    ctx = out.pop("_ctx", None)
+    if not ctx:
+        return out
+    try:
+        return _repeat_guard(out, ctx)
+    except Exception as e:  # the guard is a safety net: never lose the answer over it
+        logging.warning(f"repeat guard skipped: {e}")
+        return out
+
+
+def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
     from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
     from lang_data import LANGS, t
 
@@ -735,7 +798,9 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
                 "lang": lang, "data_source": data_source, "card": None, "options": None, "pending": None,
-                "followups": _followups(None, lang)}
+                "followups": _followups(None, lang),
+                "_ctx": {"raw_message": message, "safe_history": safe_history, "lang": lang,
+                         "data_source": data_source}}
 
     # ── Farmer mode form: deterministic answer + card, no LLM needed ─────────
     if form is not None:
@@ -752,17 +817,27 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         flow = resolve(message, safe_history, lang, pending)
     except Exception as e:  # the flow is a convenience: never block an answer
         logging.exception(f"chat_flow failed: {e}")
+    ctx = {"raw_message": message, "safe_history": safe_history, "lang": lang, "data_source": data_source}
     if flow and flow.get("ask"):
         logging.info(f"[chat] provider=flow asked for {flow['ask']}")
         return {"reply": flow["reply"], "tools_used": [], "tool_results": [], "provider": "flow",
                 "lang": lang, "data_source": data_source, "card": None,
-                "options": flow["options"], "pending": flow["pending"], "followups": []}
+                "options": flow["options"], "pending": flow["pending"], "followups": [], "_ctx": ctx}
     if flow:
         message = flow["message"]  # with slots collected from taps, e.g. "... (10 quintal Potato, from Amritsar)"
+    out = _provider_answer(message, safe_history, lang, data_source, flow)
+    out["_ctx"] = ctx
+    return out
+
+
+def _provider_answer(message: str, safe_history: list, lang: str, data_source: str, flow: dict | None) -> dict:
+    """Prefetch, provider chain (Gemini -> Groq -> offline), deterministic replacements, card and chips."""
+    from chat_scope import canonical_hint
 
     # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
     # so the get_live_sell_options tool call inside the LLM turn is instant.
     _prefetch_live(message, safe_history)
+    q_intent, ov_mandi = _question_intent(message, safe_history, lang)
 
     # ── Provider chain: Gemini -> Groq -> offline rule-based (llm_provider.py) ──
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -777,6 +852,14 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
             + (f", quantity_qtl={fb[2]:g}" if fb[2] else "") + "). Never reply only 'no data'."
             + (" You already told the farmer there is no current trade there: do not say it again."
                if _status_heads(safe_history, fb[1], lang) else "") + "]")
+    if q_intent == "mandi_overview":  # all crops at one mandi: never the crop menu
+        hint = (hint + "\n" if hint else "") + (
+            f"[Mandi overview question: call get_mandi_overview(mandi={ov_mandi}) and list every crop with its "
+            "price, date and source. Do not ask which crop.]")
+    elif q_intent == "msp":
+        hint = (hint + "\n" if hint else "") + (
+            f"[MSP question: call get_mandi_overview(mandi={ov_mandi}) and answer from its msp field (wheat only); "
+            "potato, onion and tomato have no MSP.]")
     messages.append({"role": "user", "content": message + ("\n" + hint if hint else "")})
 
     try:
@@ -821,11 +904,30 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     if fb and out.get("provider") in ("gemini", "groq"):
         out["reply"] = _drop_repeated_status(out.get("reply", ""), safe_history, fb[1], lang)
 
+    if q_intent in ("mandi_overview", "msp") and out.get("provider") in ("gemini", "groq") and not any(
+            tr.get("tool") in ("get_mandi_overview", "get_nearby_options") and "error" not in (tr.get("result") or {})
+            for tr in out.get("tool_results", [])):
+        # The LLM answered an overview / MSP question without the tool: its numbers would not come from
+        # data (rule 6). Answer from the tool instead.
+        try:
+            import offline_bot
+            o = offline_bot.answer(message, safe_history, lang)
+            logging.info(f"[chat] {out.get('provider')} reply replaced: get_mandi_overview not called")
+            out = {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],
+                   "provider": "offline"}
+        except Exception as e:
+            logging.warning(f"overview rule skipped: {e}")
+
     from chat_cards import build_card
     card = build_card(out.get("tool_results", []), message, safe_history, lang, data_source)
     reply = out.get("reply", "")
     if out.get("provider") in ("gemini", "groq"):
         reply = _enforce_live_rules(reply, out.get("tool_results", []), lang)
+        reply = _drop_forecast_note(reply, out.get("tool_results", []), lang)
+    if intent in _GENERAL_INTENTS:  # chips = the example questions the answer shows (or a fresh set)
+        followups = _general_chips(reply, lang, safe_history)
+    else:
+        followups = _followups(intent, lang, card, out.get("tool_results", []), asked)
     return {
         "reply":        reply,
         "tools_used":   out.get("tools_used", []),
@@ -836,8 +938,103 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "card":         card,
         "options":      None,
         "pending":      None,
-        "followups":    _followups(intent, lang, card, out.get("tool_results", []), asked),
+        "followups":    followups,
     }
+
+
+_GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
+
+
+def _drop_forecast_note(reply: str, tool_results: list, lang: str) -> str:
+    """Overview / MSP answers show reported prices, not forecasts: drop the 'forecast estimate' note."""
+    tools = {tr.get("tool") for tr in tool_results or []}
+    if not tools or not tools <= {"get_mandi_overview"}:
+        return reply
+    from lang_data import LANGS, t
+    notes = {_plain(t(lg, "disclaimer")) for lg in LANGS}
+    kept = [l for l in (reply or "").splitlines() if _plain(l) not in notes]
+    return "\n".join(kept).strip() or reply
+
+
+def _question_intent(message: str, history: list, lang: str):
+    """(intent, mandi for an overview / MSP question) of the farmer's message."""
+    try:
+        import offline_bot
+        p = offline_bot.parse(message, history, lang)
+        if p["intent"] in ("mandi_overview", "msp"):
+            mandi = offline_bot.overview_mandi(message, history)
+            if _llm_configured():
+                try:  # warm the live district cache outside the provider's 12 s budget
+                    tool_get_mandi_overview(mandi)
+                except Exception as e:
+                    logging.warning(f"overview prefetch skipped: {e}")
+            return p["intent"], mandi
+        return p["intent"], None
+    except Exception as e:
+        logging.warning(f"intent check skipped: {e}")
+        return None, None
+
+
+def _llm_configured() -> bool:
+    try:
+        from llm_provider import configured_providers
+        return any(pv in ("gemini", "groq") for pv in configured_providers())
+    except Exception:
+        return False
+
+
+def _general_chips(reply: str, lang: str, history: list) -> list:
+    try:
+        import general_chat
+        ex = general_chat.examples_in(reply, lang) or general_chat.examples(lang, history)
+        return general_chat.chips(ex)
+    except Exception as e:  # chips are optional
+        logging.warning(f"general chips skipped: {e}")
+        return []
+
+
+# ── Repeat guard ─────────────────────────────────────────────────────────────
+_NUM_RE = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[*_`#>•\-]", " ", (text or "").lower())).strip()
+
+
+def too_similar(a: str, b: str) -> bool:
+    """Same or nearly the same reply: equal text, or >= 90 % alike with the same numbers."""
+    import difflib
+    pa, pb = _plain(a), _plain(b)
+    if not pa or not pb:
+        return False
+    if pa == pb:
+        return True
+    if _NUM_RE.findall(pa) != _NUM_RE.findall(pb):
+        return False  # a changed price / date / km is new information
+    return difflib.SequenceMatcher(None, pa, pb).ratio() >= 0.9
+
+
+def _repeat_guard(out: dict, ctx: dict) -> dict:
+    history = ctx["safe_history"]
+    prev = next((h["content"] for h in reversed(history) if h.get("role") == "assistant"), "")
+    if not prev or not too_similar(out.get("reply", ""), prev):
+        return out
+    lang, data_source = ctx["lang"], ctx["data_source"]
+    logging.info(f"[chat] repeat guard: {out.get('provider')} reply repeats the previous one")
+    if out.get("provider") not in ("gemini", "groq") and _llm_configured():
+        alt = _provider_answer(ctx["raw_message"], history, lang, data_source, None)
+        if alt.get("provider") in ("gemini", "groq") and not too_similar(alt.get("reply", ""), prev):
+            alt["repeat_guard"] = True
+            return alt
+    import general_chat
+    from lang_data import t
+    lead = t(lang, "gen_same") if (out.get("tools_used") or out.get("card")) else None
+    reply, ex = general_chat.capability_reply("help_me", lang, history, lead=lead)
+    return {"reply": reply, "tools_used": [], "tool_results": [], "provider": "offline", "lang": lang,
+            "data_source": data_source, "card": None, "options": None, "pending": None,
+            "followups": general_chat.chips(ex), "repeat_guard": True}
+
+
 
 
 def _fallback_case(message: str, history: list, lang: str):
@@ -915,8 +1112,10 @@ def _answered_intent(message: str, history: list, lang: str, flow: dict | None):
     try:
         import offline_bot
         p = offline_bot.parse(message, history, lang)
+        if p["intent"] in ("model_info", "mandi_overview", "msp") or p["intent"] in _GENERAL_INTENTS:
+            return p["intent"], None
         if not p.get("crop"):
-            return (p["intent"] if p["intent"] == "model_info" else None), None
+            return ("nearby" if p["intent"] == "nearby" else "general"), None
         return p["intent"], p.get("sell_mandi")
     except Exception:
         return (flow or {}).get("intent"), None

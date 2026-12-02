@@ -327,7 +327,7 @@ def _offline(messages, lang):
     import offline_bot
     users = [m for m in messages if m.get("role") == "user"]
     last = users[-1]["content"] if users else ""
-    last = last.split("\n[Recognised from the farmer's words:")[0]  # drop the LLM-only hint
+    last = last.split("\n[")[0]  # drop the LLM-only hints ("[Recognised from ...]", "[Mandi overview ...]", ...)
     history = [m for m in messages if m.get("role") in ("user", "assistant")][:-1]
     out = offline_bot.answer(last, history, lang)
     return {"reply": out["reply"], "tools_used": out["tools_used"], "tool_results": out["tool_results"]}

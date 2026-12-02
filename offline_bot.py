@@ -69,18 +69,38 @@ def detect_intent(text: str, explicit: bool = False):
     when no keyword was found and "where_to_sell" is only the default (e.g. "aur Delhi mein?").
     """
     t = normalize_text(text)
+
+    def found(intent):
+        return (intent, True) if explicit else intent
+
     try:  # "nearest / nearby / aas paas / najdeek / ਨੇੜੇ mandi" beats every other keyword
         from nearest_mandi import asks_nearby
         if asks_nearby(text):
-            return ("nearby", True) if explicit else "nearby"
+            return found("nearby")
     except ImportError:  # pragma: no cover
         pass
+    try:  # questions that need no crop: never answered with the crop menu (general_chat.py, mandi_overview.py)
+        import general_chat
+        import mandi_overview
+        named_crop = bool(find_crops(text))
+        if general_chat.asks_msp(text):
+            return found("msp")
+        if not named_crop and mandi_overview.asks_overview(text):
+            return found("mandi_overview")
+        if named_crop and mandi_overview.asks_costly(text):
+            return found("live_price")  # "is onion costly today?" ("costly" is not "cost")
+    except ImportError:  # pragma: no cover
+        named_crop = True
     for intent, words in _INTENTS:
         # "today's price" beats the generic price forecast; profit/timing/accuracy questions stay as they are.
         if intent == "forecast" and _is_live_price(t):
-            return ("live_price", True) if explicit else "live_price"
+            return found("live_price")
         if any(_has(t, w) for w in words):
-            return (intent, True) if explicit else intent
+            return found(intent)
+    if not named_crop and not find_mandis(text):
+        kind = general_chat.kind_of(text)
+        if kind:
+            return found(kind)
     return ("where_to_sell", False) if explicit else "where_to_sell"
 
 
@@ -117,12 +137,18 @@ _HELP_SAMPLES = None
 
 
 def _is_help_text(text: str) -> bool:
-    """True for the bot's help / scope replies, which name a sample crop, mandi and quantity."""
+    """True for the bot's help / scope / capability replies, which name sample crops, mandis and quantities."""
     global _HELP_SAMPLES
     if _HELP_SAMPLES is None:
         from lang_data import LANGS
         _HELP_SAMPLES = [t(lg, "help").split("\n")[-1] for lg in LANGS]
-    return any(s in text for s in _HELP_SAMPLES)
+    if any(s in text for s in _HELP_SAMPLES):
+        return True
+    try:
+        from general_chat import is_capability_text
+        return is_capability_text(text)
+    except ImportError:  # pragma: no cover
+        return False
 
 
 def _from_history(history, fn, assistant_fn=None):
@@ -177,6 +203,8 @@ def parse(message: str, history: list | None = None, lang: str = "en", override:
     intent, matched = detect_intent(message, explicit=True)
     if not matched and sell:
         intent = "mandi_profit"  # "aur Delhi mein?": numbers for that one mandi
+    if not crops and (intent in ("forecast", "live_price") or (not matched and mandis)):
+        intent = "mandi_overview"  # "price in Amritsar?" / "Amritsar?" with no crop anywhere: all crops there
     p = {
         "crop": crops[0] if crops else None,
         "quantity_qtl": qty,
@@ -649,6 +677,27 @@ def _live_price(p, tools, results):
     return "\n".join(lines)
 
 
+def overview_mandi(message: str, history: list | None) -> str:
+    """Mandi for a mandi-overview question: named in the message, else from the conversation, else Amritsar."""
+    named = find_mandis(message)
+    if named:
+        return named[0]
+    m = _from_history(history, lambda txt: (find_mandis(txt) or [None])[0],
+                      lambda txt: (_one(find_mandis(txt)) or [None])[0])
+    return m or DEFAULT_BUY_MANDI
+
+
+def _overview(p, message, history, tools, results):
+    """All crops at one mandi with price, date and source (mandi_overview.py)."""
+    import mandi_overview
+    mandi = overview_mandi(message, history)
+    res = mandi_overview.tool_get_mandi_overview(mandi)
+    tools.append("get_mandi_overview")
+    results.append({"tool": "get_mandi_overview", "args": {"mandi": mandi}, "result": res})
+    focus = "costly" if mandi_overview.asks_costly(message) else None
+    return mandi_overview.build_reply(res, p["lang"], focus)
+
+
 _HANDLERS = {
     "live_price": _live_price,
     "mandi_profit": _profit_for_mandi,
@@ -675,10 +724,23 @@ def answer(message: str, history: list | None = None, lang: str = "en", override
         return {"reply": scoped, "tools_used": [], "tool_results": [], "parsed": {}}
 
     p = parse(message, history, lang, override)
-    if p["intent"] == "model_info":
+    intent = p["intent"]
+    if intent == "model_info":
         reply = _model_info(p, tools, results)
+    elif intent == "mandi_overview":
+        reply = _overview(p, message, history, tools, results)
+    elif intent == "msp":
+        import general_chat
+        reply = general_chat.msp_reply((find_crops(message) or [None])[0], lang)
+    elif intent == "nearby" and not p["crop"]:
+        import general_chat
+        center = next((m for m in find_mandis(message) if m in SUPPORTED_BUY_MANDIS), None)
+        reply = general_chat.nearest_no_crop_reply(center or p["origin_mandi"] or DEFAULT_BUY_MANDI, lang)
     elif not p["crop"]:
-        reply = _help_reply(lang)
+        # Greeting, thanks, "what can you do?", off-topic or unclear: what AgriBot can do + 3 examples.
+        import general_chat
+        kind = intent if intent in general_chat.GENERAL_INTENTS else "general"
+        reply, _ = general_chat.capability_reply(kind, lang, history)
     else:
         try:
             # No current data for the crop at the farmer's mandi, or "nearest mandi?": walk the

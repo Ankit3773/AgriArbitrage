@@ -316,6 +316,102 @@ def get_live_region_rows(crop: str, states: list) -> dict:
     return {"rows": rows, "failed_states": failed, "api_ok": api_ok}
 
 
+def _fetch_district(state: str, district: str) -> dict:
+    """All commodities reported today in one district (no commodity filter); cached like _fetch_state."""
+    key = ("*district*", state, district)
+    now = time.time()
+    with _lock:
+        hit = _cache.get(key)
+        if hit and now - hit["at"] < hit.get("ttl", CACHE_TTL_S if hit["ok"] else FAIL_TTL_S):
+            return hit
+    api_key = (os.environ.get("DATA_GOV_API_KEY") or "").strip()
+    if not api_key:
+        out = {"ok": False, "records": [], "error": "DATA_GOV_API_KEY is not set", "at": now}
+    else:
+        try:
+            import requests
+            resp = requests.get(
+                AGMARKNET_URL,
+                params={"api-key": api_key, "format": "json", "limit": PAGE_LIMIT,
+                        "filters[state]": state, "filters[district]": district},
+                headers=HEADERS, timeout=TIMEOUT_S,
+            )
+            if resp.status_code != 200:
+                out = {"ok": False, "records": [], "error": f"HTTP {resp.status_code}", "at": now}
+            else:
+                out = {"ok": True, "records": resp.json().get("records", []) or [], "error": None, "at": now}
+        except Exception as e:
+            out = {"ok": False, "records": [], "error": f"{type(e).__name__}", "at": now}
+    if not out["ok"] or not out["records"]:
+        # Failed, or empty (data.gov.in empties the resource for a while when it reloads it):
+        # keep today's last good answer, and ask again soon instead of caching "nothing" for 30 min.
+        if not out["ok"]:
+            logging.warning(f"[live_prices] district {district}/{state} failed: {out['error']}")
+        if hit and hit["ok"] and hit["records"] and date.fromtimestamp(hit["at"]) == date.today():
+            stale = {**hit, "at": now, "ttl": FAIL_TTL_S}
+            with _lock:
+                _cache[key] = stale
+            return stale
+        out["ttl"] = FAIL_TTL_S
+    with _lock:
+        _cache[key] = out
+    return out
+
+
+def get_live_district_rows(state: str, districts: list, max_age_days: int = 2) -> dict:
+    """
+    The latest real Agmarknet rows for EVERY commodity in the given district(s) of one state
+    (one call per district, no commodity filter, cached 30 min). Used by mandi_overview.py.
+    Rows older than max_age_days are dropped; each row keeps its own arrival_date.
+
+    {"rows": [{commodity, market, district, state, variety, min/max/modal_price_rs_qtl, arrival_date}],
+     "api_ok": bool, "failed": [district, ...], "arrival_date": "DD/MM/YYYY" | None}
+    """
+    if not api_key_configured() or not districts:
+        return {"rows": [], "api_ok": False, "failed": list(districts or []), "arrival_date": None}
+    today = date.today()
+    with ThreadPoolExecutor(max_workers=len(districts)) as pool:
+        fetched = list(pool.map(lambda d: (d, _fetch_district(state, d)), districts))
+    rows, failed, api_ok, seen = [], [], False, set()
+    for district, res in fetched:
+        if not res["ok"]:
+            failed.append(district)
+            continue
+        api_ok = True
+        for r in res["records"]:
+            if str(r.get("state", state)).strip().lower() != state.lower():
+                continue
+            key = tuple(str(r.get(k, "")).strip() for k in ("commodity", "market", "variety", "arrival_date",
+                                                              "min_price", "max_price", "modal_price"))
+            if key in seen:
+                continue
+            seen.add(key)
+            commodity = str(r.get("commodity", "")).strip()
+            if any(w in str(r.get("variety", "")).lower() for w in _OTHER_CROP_VARIETIES.get(commodity, ())):
+                continue
+            modal = _to_float(r.get("modal_price"))
+            if modal is None or modal < MIN_VALID_PRICE:
+                continue
+            day = _parse_day(str(r.get("arrival_date", "")))
+            if day is None or not 0 <= (today - day).days <= max_age_days:
+                continue
+            p_min, p_max = _to_float(r.get("min_price")), _to_float(r.get("max_price"))
+            rows.append({
+                "commodity": commodity,
+                "market": str(r.get("market", "")).strip(),
+                "district": str(r.get("district", "")).strip(),
+                "state": str(r.get("state", state)).strip(),
+                "variety": str(r.get("variety", "")).strip(),
+                "min_price_rs_qtl": p_min if p_min and p_min >= MIN_VALID_PRICE else modal,
+                "max_price_rs_qtl": p_max if p_max and p_max >= MIN_VALID_PRICE else modal,
+                "modal_price_rs_qtl": modal,
+                "arrival_date": str(r.get("arrival_date", "")).strip(),
+            })
+    latest = max((_parse_day(r["arrival_date"]) for r in rows), default=None)
+    return {"rows": rows, "api_ok": api_ok, "failed": failed,
+            "arrival_date": latest.strftime("%d/%m/%Y") if latest else None}
+
+
 if __name__ == "__main__":  # quick manual check: python3 live_prices.py Onion Ludhiana
     import json
     import sys

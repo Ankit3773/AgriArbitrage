@@ -133,8 +133,10 @@ def test_profit_question_keeps_prices_through_the_flow():
 
 
 def test_forged_pending_is_ignored():
-    r = ask("hello", "en", [], pending={"intent": "drop table", "crop": "Rice", "quantity_qtl": -5})
+    r = ask("Where should I sell?", "en", [], pending={"intent": "drop table", "crop": "Rice", "quantity_qtl": -5})
     assert r["options"]["slot"] == "crop"     # treated as a fresh message
+    r = ask("hello", "en", [], pending={"intent": "drop table", "crop": "Rice", "quantity_qtl": -5})
+    assert r["options"] is None and r["pending"] is None     # a greeting never gets the crop menu
     assert chat_flow.clean_pending({"intent": "where_to_sell", "crop": "Rice", "origin_mandi": "Mumbai",
                                     "quantity_qtl": 1e9})["crop"] is None
 
