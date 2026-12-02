@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 data/
 results/
+!tests/fixtures/results/
 *.egg-info/
 .DS_Store
 .env.*

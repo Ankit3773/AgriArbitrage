@@ -353,7 +353,8 @@ def excluded_scope_text() -> str:
         by_crop.setdefault(c, []).append(m)
     parts = [f"{c} at {', '.join(ms)} (use only: {', '.join(supported_mandis_for(c, set(ex))) or 'none'})"
              for c, ms in by_crop.items()]
-    return ("NOT ENOUGH REAL DATA (say so honestly, never estimate, never call tools for these): "
+    return ("NOT ENOUGH REAL DATA at these mandis (never estimate a price there; instead call "
+            "get_nearby_options(crop, mandi, quantity_qtl) and answer from it, never reply only 'no data'): "
             + "; ".join(parts) + ".")
 
 

@@ -1,49 +1,72 @@
 """
 nearest_mandi.py
 ================
-Nearest-mandi fallback for the AgriBot chat layer.
+The chat must never dead-end on "no data for Amritsar".
 
-When the farmer's mandi has no usable price data for a crop (e.g. Wheat at Amritsar,
-excluded by main_real.py for too little real Agmarknet data), or when the farmer asks
-for the "nearest / nearby mandi", the bot does not stop at "no data". It looks at ALL
-price data it can reach and answers with the nearest markets that do have a price:
+For a crop x origin mandi that was excluded by main_real.py (too little real Agmarknet data,
+e.g. Wheat at Amritsar) or has no price in the last FRESH_DAYS days, and whenever the farmer
+asks for the "nearest / nearby / aas paas / najdeek / ਨੇੜੇ" mandi, the bot walks this chain and
+shows EVERY level that has data, each with its date and source:
 
-  1. Today's real Agmarknet prices in EVERY market of Punjab and the neighbouring states
-     (live_prices.get_live_region_rows), not only the 7 config.py mandis. Each market is
-     placed by its district headquarters' coordinates (DISTRICT_COORDS below) and its
-     distance is estimated as straight-line km x ROAD_FACTOR (shown with "~").
-  2. The model's price forecast at every config.py mandi that has enough data
-     (chat_engine.tool_get_price_forecast), with the road km from config.py.
+  1. Same-district markets: data/processed/real_history_markets.csv (Agmarknet history per
+     market). Last reported modal price and date per market in the origin's district; older than
+     FRESH_DAYS days is labelled "last reported".
+  2. Today's live Agmarknet price in any market of the origin's state (live_prices.py), placed by
+     district headquarters coordinates (approximate road km, shown with "~").
+  3. Nearest config.py mandis WITH recent data, ranked by config.get_distance_km. Price = today's
+     live price at that mandi, else its latest price within FRESH_DAYS days. Net per quintal and
+     total for the farmer's quantity with the chat's cost model (live_sell.sell_today_costs:
+     freight Rs/qtl/km from config.py, 2% mandi fee, loading, crop_costs.py transit loss).
+     The best net is recommended.
+  4. Wheat only: MSP reference Rs 2,585/qtl (RMS 2026-27) with a note that Punjab mandis buy wheat
+     mostly at MSP during procurement (April-June). config.py still has the old 2,275 (not edited).
+  5. Truly nothing: say so once, list what has data, and offer a tap chip for the nearest option.
 
-Each option is costed like live_sell.py (transport, mandi fee, loading, transit spoilage),
-so every number in the reply comes from a tool result. The reply names the nearest
-market with data and how far away it is, then the best net return.
+A "no data" sentence already said earlier in the conversation is never repeated.
+`tool_get_nearby_options` is the LLM tool (get_nearby_options); `answer` is the offline reply;
+chat_cards builds the "nearby" card from the tool JSON. Every number comes from the tool result.
 """
 
+import csv
 import logging
 import math
 import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+MARKETS_PATH = BASE_DIR / "data" / "processed" / "real_history_markets.csv"   # read-only
 
 try:
-    from config import ALL_MANDIS, BUY_MANDIS, DEFAULT_BUY_MANDI, get_distance_km
+    from config import ALL_MANDIS, BUY_MANDIS, CROPS, DEFAULT_BUY_MANDI, get_distance_km
 except ImportError:  # pragma: no cover - keep the chat alive without config.py
     ALL_MANDIS = {
-        "Amritsar": {"lat": 31.6340, "lon": 74.8723}, "Jalandhar": {"lat": 31.3260, "lon": 75.5762},
-        "Ludhiana": {"lat": 30.9010, "lon": 75.8573}, "Phagwara": {"lat": 31.2240, "lon": 75.7708},
-        "Delhi": {"lat": 28.7041, "lon": 77.1025}, "Chandigarh": {"lat": 30.7333, "lon": 76.7794},
-        "Jaipur": {"lat": 26.9124, "lon": 75.7873},
+        "Amritsar": {"state": "Punjab", "lat": 31.6340, "lon": 74.8723},
+        "Jalandhar": {"state": "Punjab", "lat": 31.3260, "lon": 75.5762},
+        "Ludhiana": {"state": "Punjab", "lat": 30.9010, "lon": 75.8573},
+        "Phagwara": {"state": "Punjab", "lat": 31.2240, "lon": 75.7708},
+        "Delhi": {"state": "Delhi", "lat": 28.7041, "lon": 77.1025},
+        "Chandigarh": {"state": "Punjab", "lat": 30.7333, "lon": 76.7794},
+        "Jaipur": {"state": "Rajasthan", "lat": 26.9124, "lon": 75.7873},
     }
     BUY_MANDIS = {m: ALL_MANDIS[m] for m in ("Amritsar", "Jalandhar", "Ludhiana", "Phagwara")}
+    CROPS = {"Potato": {}, "Onion": {}, "Tomato": {}, "Wheat": {}}
     DEFAULT_BUY_MANDI = "Amritsar"
     get_distance_km = None
 
-ROAD_FACTOR = 1.25      # road km ~ 1.25 x straight-line km on Punjab/Haryana/Rajasthan roads
-TOP_N = 3               # nearest markets listed in the reply
-MAX_KM = 700            # farther markets are not a realistic trip for a farmer (Jaipur from Amritsar ~650 km)
-DEFAULT_QTY = 10.0
-# Agmarknet state names searched for live prices (Punjab and its neighbours).
-NEARBY_STATES = ["Punjab", "Haryana", "Chandigarh", "NCT of Delhi", "Himachal Pradesh",
-                 "Rajasthan", "Jammu and Kashmir"]
+FRESH_DAYS = 14         # a price older than this is "last reported", not current
+MAX_DISTRICT_MARKETS = 6
+MAX_LIVE_MARKETS = 5
+ROAD_FACTOR = 1.25      # road km ~ 1.25 x straight-line km (live markets placed by district HQ)
+
+# Wheat MSP, Rabi Marketing Season 2026-27 (chat layer constant; config.py still has 2,275 from an older season).
+WHEAT_MSP_RS_QTL = 2585
+WHEAT_MSP_SEASON = "RMS 2026-27"
+WHEAT_MSP_SOURCE = "DES MSP statement; PIB, Oct 2025"
+WHEAT_PROCUREMENT_MONTHS = (4, 6)   # April-June
+
+# Agmarknet uses these state names for a config.py mandi's state.
+_STATE_ALIASES = {"Delhi": ["NCT of Delhi"], "Chandigarh": ["Chandigarh"]}
 
 # District headquarters (lat, lon). Keys are lower-case letters only; aliases cover Agmarknet spellings.
 DISTRICT_COORDS = {
@@ -142,7 +165,168 @@ def road_km(center: str, coords) -> int:
     return int(5 * round(haversine_km(c, coords) * ROAD_FACTOR / 5))
 
 
-def _config_km(center: str, mandi: str) -> int:
+
+
+
+def _today() -> date:
+    return date.today()
+
+
+# ── Market history (data/processed/real_history_markets.csv) ─────────────────
+_hist = {"key": None, "data": None}
+
+
+def _norm_market(name: str) -> str:
+    """'Rayya(Sathiala) APMC' and 'Rayya(Sathiala)' are the same market."""
+    s = re.sub(r"\bapmc\b", "", str(name or "").lower())
+    return re.sub(r"[^a-z0-9()]", "", s)
+
+
+def _history() -> dict | None:
+    """{(crop, mandi): [{market, district, state, date, price}]} or None if the file is missing."""
+    try:
+        st = MARKETS_PATH.stat()
+    except OSError:
+        return None
+    key = (str(MARKETS_PATH), st.st_mtime, st.st_size)
+    if _hist["key"] == key:
+        return _hist["data"]
+    data = {}
+    try:
+        with open(MARKETS_PATH, encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                try:
+                    d = datetime.strptime(r["date"][:10], "%Y-%m-%d").date()
+                    price = float(r["price"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+                if price <= 0:
+                    continue
+                data.setdefault((r.get("crop", "").strip(), r.get("mandi", "").strip()), []).append(
+                    {"market": r.get("market", "").strip(), "district": r.get("district", "").strip(),
+                     "state": r.get("state", "").strip(), "date": d, "price": price})
+    except OSError as e:
+        logging.warning(f"[nearest_mandi] market history unreadable: {e}")
+        return None
+    _hist.update(key=key, data=data)
+    return data
+
+
+def _excluded() -> set:
+    try:
+        from chat_scope import excluded_pairs
+        return excluded_pairs()
+    except Exception:  # pragma: no cover
+        return set()
+
+
+def _real_mode() -> bool:
+    try:
+        from chat_scope import get_data_source
+        return get_data_source() == "real"
+    except Exception:  # pragma: no cover
+        return False
+
+
+def district_markets(crop: str, mandi: str, today: date | None = None) -> list:
+    """Latest price per market of the mandi's district, newest first (level 1)."""
+    hist = _history() or {}
+    today = today or _today()
+    groups = {}
+    for r in hist.get((crop, mandi), []):
+        k = _norm_market(r["market"])
+        cur = groups.get(k)
+        if cur is None or r["date"] > cur["date"] or (r["date"] == cur["date"] and r["price"] > cur["price"]):
+            groups[k] = r
+    out = []
+    for r in sorted(groups.values(), key=lambda x: (x["date"], x["price"]), reverse=True):
+        age = (today - r["date"]).days
+        out.append({"market": r["market"], "district": r["district"], "price_rs_qtl": r["price"],
+                    "date": r["date"].isoformat(), "days_old": age, "stale": age > FRESH_DAYS,
+                    "source": "Agmarknet history"})
+    return out
+
+
+def _latest(crop: str, mandi: str):
+    """Best-paying market on the mandi's latest day in the history, or None."""
+    rows = (_history() or {}).get((crop, mandi), [])
+    if not rows:
+        return None
+    last = max(r["date"] for r in rows)
+    return max((r for r in rows if r["date"] == last), key=lambda r: r["price"])
+
+
+def has_recent_data(crop: str, mandi: str, excluded: set | None = None, today: date | None = None) -> bool:
+    """Enough real data and a price within FRESH_DAYS days (history check only in real-data mode)."""
+    excluded = _excluded() if excluded is None else excluded
+    if (crop, mandi) in excluded:
+        return False
+    if not _real_mode() or _history() is None:
+        return True
+    last = _latest(crop, mandi)
+    return bool(last) and ((today or _today()) - last["date"]).days <= FRESH_DAYS
+
+
+def needs_fallback(crop: str, mandi: str, excluded: set | None = None) -> bool:
+    return bool(crop and mandi) and not has_recent_data(crop, mandi, excluded)
+
+
+# ── Live prices (levels 2 and 3) ──────────────────────────────────────────────
+def _states_of(mandi: str) -> list:
+    st = (ALL_MANDIS.get(mandi) or {}).get("state", "Punjab")
+    return _STATE_ALIASES.get(mandi, []) + ([st] if st != "Delhi" else [])
+
+
+def live_state_markets(crop: str, center: str) -> dict:
+    """Today's Agmarknet price in every market of the center mandi's state, nearest first (level 2)."""
+    states = _states_of(center)
+    try:
+        import live_prices
+        region = live_prices.get_live_region_rows(crop, states)
+    except Exception as e:
+        logging.warning(f"[nearest_mandi] live state lookup failed: {e}")
+        return {"state": states[0] if states else "", "markets": [], "api_ok": False, "date": None}
+    groups = {}
+    for r in region.get("rows") or []:
+        groups.setdefault((r["market"], r["district"]), []).append(r)
+    out = []
+    for (market, district), rows in groups.items():
+        best = max(rows, key=lambda x: x["modal_price_rs_qtl"])
+        km = road_km(center, district_coords(district, market))
+        out.append({"market": market, "district": district, "state": best.get("state", ""),
+                    "price_rs_qtl": float(best["modal_price_rs_qtl"]), "date": _iso(best.get("arrival_date")),
+                    "distance_km": km, "distance_approx": True, "config_mandi": best.get("config_mandi"),
+                    "source": "Agmarknet live"})
+    out.sort(key=lambda o: (o["distance_km"] is None, o["distance_km"] or 0, -o["price_rs_qtl"]))
+    return {"state": states[-1] if states else "", "markets": out[:MAX_LIVE_MARKETS],
+            "api_ok": bool(region.get("api_ok")), "date": out[0]["date"] if out else None}
+
+
+def _iso(ddmmyyyy) -> str | None:
+    try:
+        d, m, y = str(ddmmyyyy).strip().split("/")
+        return date(int(y), int(m), int(d)).isoformat()
+    except Exception:
+        return None
+
+
+def _live_by_mandi(crop: str) -> dict:
+    """{config mandi: best live row today} from live_prices.get_live_mandi_prices (cached, prefetched)."""
+    try:
+        import live_prices
+        live = live_prices.get_live_mandi_prices(crop)
+    except Exception as e:
+        logging.warning(f"[nearest_mandi] live mandi lookup failed: {e}")
+        return {}
+    out = {}
+    for r in live.get("prices") or []:
+        m = r.get("mandi")
+        if m and (m not in out or r["modal_price_rs_qtl"] > out[m]["modal_price_rs_qtl"]):
+            out[m] = r
+    return out
+
+
+def _config_km(center: str, mandi: str) -> int | None:
     if get_distance_km is not None:
         try:
             return int(get_distance_km(center, mandi, use_osrm=False))
@@ -151,117 +335,117 @@ def _config_km(center: str, mandi: str) -> int:
     return road_km(center, _place_coords(mandi))
 
 
-def _costs(crop, center, name, price, km):
+def nearest_mandis(crop: str, center: str, qty: float | None, excluded: set) -> list:
+    """Config.py mandis with recent data, nearest first, each costed from the center (level 3)."""
     from live_sell import sell_today_costs
-    return sell_today_costs(crop, center, name, price, km)
+    live = _live_by_mandi(crop)
+    out = []
+    for m in ALL_MANDIS:
+        if m == center or (crop, m) in excluded:
+            continue
+        price = when = market = None
+        src = None
+        if m in live:
+            r = live[m]
+            price, when, market, src = float(r["modal_price_rs_qtl"]), _iso(r.get("arrival_date")), r["market"], "live"
+        elif has_recent_data(crop, m, excluded):
+            last = _latest(crop, m) if _real_mode() else None
+            if last:
+                price, when, market, src = last["price"], last["date"].isoformat(), last["market"], "history"
+            else:  # no market history file (or synthetic mode): the model's latest real price
+                try:
+                    from chat_engine import tool_get_price_forecast
+                    f = tool_get_price_forecast(crop, m)
+                    if "error" not in f and f.get("current_price_rs_qtl") is not None:
+                        price, src = float(f["current_price_rs_qtl"]), "model"
+                except Exception:  # pragma: no cover
+                    pass
+        if price is None:
+            continue
+        km = _config_km(center, m)
+        if km is None:
+            continue
+        costs = sell_today_costs(crop, center, m, price, km)
+        row = {"mandi": m, "market": market, "price_rs_qtl": price, "date": when, "source": src,
+               "distance_km": km, **costs}
+        if qty:
+            row["total_net_rs"] = round(costs["net_per_qtl"] * qty, 2)
+        out.append(row)
+    out.sort(key=lambda o: (o["distance_km"], -o["net_per_qtl"]))
+    best = max(out, key=lambda o: o["net_per_qtl"]) if out else None
+    for o in out:
+        o["is_best"] = o is best
+    return out
 
 
 # ── Tool ─────────────────────────────────────────────────────────────────────
-def tool_get_nearest_mandi_options(crop: str, origin_mandi: str = "Amritsar", quantity_qtl: float = None,
-                                   excluded: set | None = None) -> dict:
+def tool_get_nearby_options(crop: str, mandi: str = None, quantity_qtl: float = None) -> dict:
     """
-    Nearest markets that have a price for `crop`, measured from `origin_mandi`, using every
-    data source the chat has: today's real Agmarknet prices in all markets of Punjab and the
-    neighbouring states, and the model's forecast at config.py mandis with enough data.
-    Options are sorted nearest first; each carries price, distance and net per quintal after
-    transport, mandi fee, loading and transit spoilage (the live_sell.py method).
+    Fallback chain for a crop at a mandi with no current data (or a "nearest mandi?" question):
+    same-district markets, today's live prices in the state, nearest config.py mandis with recent
+    data (costed, best marked), wheat MSP reference. See the module docstring.
     """
     crop = (crop or "").strip().title()
-    center = (origin_mandi or DEFAULT_BUY_MANDI).strip().title()
-    if excluded is None:
-        from chat_scope import excluded_pairs
-        excluded = excluded_pairs()
+    center = (mandi or DEFAULT_BUY_MANDI).strip().title()
+    if crop not in CROPS:
+        return {"error": f"Crop '{crop}' is not supported. Supported: {list(CROPS)}"}
+    if center not in ALL_MANDIS:
+        return {"error": f"Mandi '{center}' is not supported. Supported: {list(ALL_MANDIS)}"}
     try:
-        qty = float(quantity_qtl) if quantity_qtl else None
+        qty = float(quantity_qtl) if quantity_qtl not in (None, "") else None
     except (TypeError, ValueError):
         qty = None
     if qty is not None and not 0 < qty <= 100000:
         qty = None
-
-    origin_has_data = (crop, center) not in excluded
-    options, live_mandis, failed, live_date = [], set(), [], None
-    # 1) Today's real prices in every nearby market (grouped by market, best-paying variety).
-    try:
-        import live_prices
-        region = live_prices.get_live_region_rows(crop, NEARBY_STATES)
-        failed = region.get("failed_states") or []
-        groups = {}
-        for r in region.get("rows") or []:
-            groups.setdefault((r["market"], r["district"], r["state"]), []).append(r)
-        for (market, district, state), rows in groups.items():
-            best = max(rows, key=lambda x: x["modal_price_rs_qtl"])
-            cfg = best.get("config_mandi")
-            own = cfg == center or (_key(district) == _key(center) and cfg in (None, center))
-            if own and origin_has_data:
-                continue  # "nearest mandi" means another market than the farmer's own
-            coords = district_coords(district, market)
-            if coords is None:
-                continue
-            km = road_km(center, coords)
-            if km is None:
-                continue
-            price = float(best["modal_price_rs_qtl"])
-            if cfg:
-                live_mandis.add(cfg)
-            options.append({
-                "name": market, "district": district, "state": state, "config_mandi": cfg,
-                "source": "live", "price_rs_qtl": price, "date": best.get("arrival_date"),
-                "distance_km": km, "distance_approx": True,
-                "range_min_rs_qtl": float(min(x["min_price_rs_qtl"] for x in rows)),
-                "range_max_rs_qtl": float(max(x["max_price_rs_qtl"] for x in rows)),
-            })
-            live_date = live_date or best.get("arrival_date")
-    except Exception as e:  # live prices are a bonus: the forecast part still answers
-        logging.warning(f"[nearest_mandi] live region lookup failed: {e}")
-
-    # 2) Model forecast at config.py mandis with enough data (and no live row today).
-    try:
-        from chat_engine import tool_get_price_forecast
-    except Exception:  # pragma: no cover
-        tool_get_price_forecast = None
-    for m in ALL_MANDIS:
-        if m == center or (crop, m) in excluded or m in live_mandis or tool_get_price_forecast is None:
-            continue
-        try:
-            f = tool_get_price_forecast(crop, m)
-        except Exception:  # pragma: no cover
-            continue
-        if "error" in f or f.get("forecast_price_rs_qtl") is None:
-            continue
-        options.append({
-            "name": m, "district": m, "state": (ALL_MANDIS.get(m) or {}).get("state", ""), "config_mandi": m,
-            "source": "forecast", "price_rs_qtl": float(f["forecast_price_rs_qtl"]),
-            "days_ahead": f.get("days_ahead"), "distance_km": _config_km(center, m), "distance_approx": False,
-        })
-
-    for o in options:
-        o.update(_costs(crop, center, o["name"], o["price_rs_qtl"], o["distance_km"]))
-        if qty:
-            o["total_net_rs"] = round(o["net_per_qtl"] * qty, 2)
-    options = [o for o in options if o["distance_km"] is not None and o["distance_km"] <= MAX_KM]
-    options.sort(key=lambda o: (o["distance_km"], -o["net_per_qtl"]))
-    nearest = options[:TOP_N]
-    best = max(options, key=lambda o: o["net_per_qtl"]) if options else None
-    return {
-        "crop": crop, "origin_mandi": center, "quantity_qtl": qty,
-        "origin_has_data": origin_has_data,
-        "nearest": nearest, "best": best, "options_count": len(options),
-        "live_date": live_date, "failed_states": failed,
-        "method": "distance = road km (config.py) for listed mandis, else straight line from district HQ x "
-                  f"{ROAD_FACTOR}; net = price - transport - 2% mandi fee - loading - transit spoilage",
-        "source": "Agmarknet (data.gov.in) live prices + model forecast",
+    excluded = _excluded()
+    today = _today()
+    district = district_markets(crop, center, today)
+    origin_current = has_recent_data(crop, center, excluded, today)
+    live_state = live_state_markets(crop, center)
+    nearest = nearest_mandis(crop, center, qty, excluded)
+    out = {
+        "crop": crop, "mandi": center, "quantity_qtl": qty, "as_of": today.isoformat(),
+        "origin_has_current_data": origin_current,
+        "origin_last": district[0] if district else None,
+        "district_markets": district[:MAX_DISTRICT_MARKETS],
+        "live_state": live_state,
+        "nearest": nearest,
+        "best": next((o for o in nearest if o["is_best"]), None),
+        "fresh_days": FRESH_DAYS,
+        "method": "net per quintal = price - transport (config.py Rs/qtl/km x road km) - 2% mandi fee - loading "
+                  "- transit loss (crop_costs.py); live markets' km = straight line from district HQ x "
+                  f"{ROAD_FACTOR} (approximate)",
     }
+    if crop == "Wheat":
+        out["msp"] = {"msp_rs_qtl": WHEAT_MSP_RS_QTL, "season": WHEAT_MSP_SEASON, "source": WHEAT_MSP_SOURCE,
+                      "procurement_months": list(WHEAT_PROCUREMENT_MONTHS)}
+    out["nothing"] = not (district or live_state["markets"] or nearest)
+    if out["nothing"]:
+        out["alternatives"] = _alternatives(crop, center, excluded)
+        # nearest mandi that has at least some (older or model) data for this crop: offered as a tap chip
+        cands = [(m, _config_km(center, m)) for m in ALL_MANDIS if m != center and (crop, m) not in excluded]
+        cands = [c for c in cands if c[1] is not None]
+        out["nearest_any"] = ({"mandi": min(cands, key=lambda c: c[1])[0], "distance_km": min(cands, key=lambda c: c[1])[1]}
+                              if cands else None)
+    return out
 
 
-# ── Chat answer ──────────────────────────────────────────────────────────────
-_NEAREST_WORDS = ["nearest", "nearby", "near me", "near by", "closest", "close by", "aas paas", "aaspaas",
-                  "paas ki mandi", "paas wali", "paas vali", "paas mein", "najdik", "nazdeek", "nazdik",
-                  "najdeek", "kareeb", "karib", "nede", "nerhe",
-                  "नज़दीक", "नजदीक", "नज़दीकी", "नजदीकी", "आसपास", "आस पास", "पास की मंडी", "पास वाली",
-                  "पास में", "करीब", "क़रीब", "ਨੇੜੇ", "ਨੇੜਲੀ", "ਨਜ਼ਦੀਕ", "ਨਜ਼ਦੀਕੀ", "ਨਜਦੀਕ", "ਲਾਗੇ"]
+def _alternatives(crop: str, center: str, excluded: set) -> list:
+    """What does have data: other crops at the center mandi, nearest first is the center itself."""
+    return [c for c in CROPS if c != crop and has_recent_data(c, center, excluded)]
 
 
-def asks_nearest(message: str) -> bool:
+# ── When to use the fallback ─────────────────────────────────────────────────
+_NEAREST_WORDS = ["nearest", "nearby", "near by", "near me", "closest", "close by", "aas paas", "aaspaas",
+                  "aas-paas", "paas wali", "paas vali", "paas ki mandi", "paas ke", "paas mein", "najdeek",
+                  "najdik", "nazdeek", "nazdik", "najdiki", "nazdeeki", "kareeb", "kareebi", "nede",
+                  "नज़दीक", "नजदीक", "आसपास", "आस पास", "आस-पास", "पास वाली", "पास की मंडी", "पास के",
+                  "पास में", "करीब", "क़रीब", "करीबी", "ਨੇੜੇ", "ਨੇੜਲੀ", "ਨੇੜਲੀਆਂ", "ਨਜ਼ਦੀਕ", "ਨਜ਼ਦੀਕੀ",
+                  "ਨਜਦੀਕ", "ਲਾਗੇ", "ਆਸ ਪਾਸ", "ਆਸ-ਪਾਸ"]
+
+
+def asks_nearby(message: str) -> bool:
+    """'nearest mandi', 'aas paas', 'najdeek', 'ਨੇੜੇ ਦੀ ਮੰਡੀ', 'नज़दीकी मंडी' (bare 'paas' = 'have', not near)."""
     from chat_scope import normalize_text
     text = normalize_text(message)
     for w in _NEAREST_WORDS:
@@ -273,102 +457,182 @@ def asks_nearest(message: str) -> bool:
     return False
 
 
+def fallback_center(p: dict, message: str, excluded: set | None = None) -> str | None:
+    """
+    The mandi to fall back from, or None when the normal answer applies.
+    p = offline_bot.parse(...) result. A mandi named in the message wins; else the origin
+    (from the message, the conversation, or the assumed default).
+    """
+    crop = p.get("crop")
+    if not crop:
+        return None
+    excluded = _excluded() if excluded is None else excluded
+    from chat_scope import find_mandis
+    named = find_mandis(message)
+    if p.get("intent") == "nearby":
+        return next((m for m in named if m in BUY_MANDIS), None) or p.get("origin_mandi") or DEFAULT_BUY_MANDI
+    if p.get("intent") in ("live_price", "model_info"):
+        named_bad = [m for m in named if needs_fallback(crop, m, excluded)]
+        return named_bad[0] if named_bad else None
+    if named:
+        bad = [m for m in named if needs_fallback(crop, m, excluded)]
+        return bad[0] if bad else None
+    origin = p.get("origin_mandi") or DEFAULT_BUY_MANDI
+    return origin if needs_fallback(crop, origin, excluded) else None
+
+
+# ── Reply (offline bot) ──────────────────────────────────────────────────────
+_STATE_NAMES = {
+    "hi": {"Punjab": "पंजाब", "Haryana": "हरियाणा", "Rajasthan": "राजस्थान", "NCT of Delhi": "दिल्ली",
+           "Chandigarh": "चंडीगढ़", "Himachal Pradesh": "हिमाचल प्रदेश"},
+    "pa": {"Punjab": "ਪੰਜਾਬ", "Haryana": "ਹਰਿਆਣਾ", "Rajasthan": "ਰਾਜਸਥਾਨ", "NCT of Delhi": "ਦਿੱਲੀ",
+           "Chandigarh": "ਚੰਡੀਗੜ੍ਹ", "Himachal Pradesh": "ਹਿਮਾਚਲ ਪ੍ਰਦੇਸ਼"},
+}
+
+
+def state_name(state: str, lang: str) -> str:
+    return _STATE_NAMES.get(lang, {}).get(state, state)
+
+
+def fmt_date(iso: str | None, lang: str) -> str:
+    from lang_data import t
+    if not iso:
+        return ""
+    try:
+        d = date.fromisoformat(str(iso)[:10])
+    except ValueError:
+        return str(iso)
+    return f"{d.day} {t(lang, 'nf_months').split(',')[d.month - 1]} {d.year}"
+
+
 def _money(v) -> str:
     from chat_scope import fmt_inr
     v = float(v)
     return fmt_inr(v, 0 if v == int(v) else 2)
 
 
-def _label(o, lang) -> str:
+def _said_before(line: str, history: list | None) -> bool:
+    return any(h.get("role") == "assistant" and line in (h.get("content") or "") for h in history or [])
+
+
+def status_line(res: dict, lang: str) -> str | None:
+    """'Amritsar: no current wheat trade (last ₹2,590 on 25 May 2026, Majitha APMC).' or None."""
     from chat_scope import local_name
     from lang_data import t
-    if o["source"] == "forecast":
-        return local_name(o["name"], lang)
-    return t(lang, "nb_market", market=o["name"], district=o["district"], state=o["state"])
+    if res.get("origin_has_current_data"):
+        return None
+    crop, place = local_name(res["crop"], lang), local_name(res["mandi"], lang)
+    last = res.get("origin_last")
+    if last:
+        return t(lang, "nf_status", place=place, crop=crop, price=_money(last["price_rs_qtl"]),
+                 date=fmt_date(last["date"], lang), market=last["market"])
+    return t(lang, "nf_status_none", place=place, crop=crop)
 
 
-def _km(o) -> str:
-    return ("~" if o["distance_approx"] else "") + str(o["distance_km"])
+def msp_line(res: dict, lang: str) -> str | None:
+    from lang_data import t
+    msp = res.get("msp")
+    if not msp:
+        return None
+    return t(lang, "nf_msp", season=msp["season"], msp=_money(msp["msp_rs_qtl"]), source=msp["source"])
 
 
-def build_reply(res: dict, lang: str, origin_assumed: bool = False, show_net: bool = True) -> str:
+def _total(o, qty, lang) -> str:
+    from lang_data import t
+    if qty and "total_net_rs" in o:
+        return t(lang, "nf_total", amt=_money(o["total_net_rs"]), qty=t(lang, "qty", q=f"{qty:g}"))
+    return ""
+
+
+def near_label(o: dict, lang: str) -> str:
+    from chat_scope import local_name
+    name = local_name(o["mandi"], lang)
+    return f"{name} ({o['market']})" if o.get("market") and o["source"] != "model" else name
+
+
+def source_label(o: dict, lang: str) -> str:
+    from lang_data import t
+    if o["source"] == "model":
+        return t(lang, "nf_src_model")
+    key = "nf_src_live" if o["source"] == "live" else "nf_src_hist"
+    return t(lang, key, date=fmt_date(o.get("date"), lang))
+
+
+def build_reply(res: dict, lang: str, history: list | None = None, origin_assumed: bool = False) -> str:
+    """Offline reply in `lang`: every level that has data, in order. Numbers only from `res`."""
     from chat_scope import local_name
     from lang_data import t
-    crop, center = local_name(res["crop"], lang), local_name(res["origin_mandi"], lang)
-    near, best, qty = res["nearest"], res["best"], res.get("quantity_qtl")
+    crop, place = local_name(res["crop"], lang), local_name(res["mandi"], lang)
+    qty = res.get("quantity_qtl")
     lines = []
-    if res["origin_has_data"]:
-        lines.append(t(lang, "nb_head_asked", crop=crop, place=center))
-    else:
-        lines.append(t(lang, "nb_head_nodata", crop=crop, place=center))
+    st = status_line(res, lang)
+    if st and not _said_before(st, history):
+        lines.append(st)
     if origin_assumed:
-        lines.append(t(lang, "nb_assumed", place=center))
-    first = near[0]
-    lines.append(t(lang, "nb_nearest", name=_label(first, lang), km=_km(first), place=center))
-    for i, o in enumerate(near, 1):
-        kind = (t(lang, "nb_live", date=o.get("date") or "") if o["source"] == "live"
-                else t(lang, "nb_forecast"))
-        line = t(lang, "nb_line", i=i, name=_label(o, lang), km=_km(o), kind=kind, price=_money(o["price_rs_qtl"]))
-        if show_net:
-            line += " " + t(lang, "nb_net", net=_money(o["net_per_qtl"]))
-            if qty and "total_net_rs" in o:
-                line += " " + t(lang, "nb_total", amt=_money(o["total_net_rs"]), qty=t(lang, "qty", q=f"{qty:g}"))
-        lines.append(line)
-    if show_net and best and best not in near:
-        extra = (" " + t(lang, "nb_total", amt=_money(best["total_net_rs"]), qty=t(lang, "qty", q=f"{qty:g}"))
-                 if qty and "total_net_rs" in best else "")
-        lines.append(t(lang, "nb_best", name=_label(best, lang), km=_km(best),
-                       net=_money(best["net_per_qtl"])) + extra)
-    if any(o["distance_approx"] for o in near + ([best] if best else [])):
-        lines.append(t(lang, "nb_km_note"))
-    if any(o["source"] == "forecast" for o in near):
-        lines.append(t(lang, "disclaimer"))
+        lines.append(t(lang, "nf_assumed", place=place))
+
+    if res["nothing"]:
+        line = t(lang, "nf_nothing", crop=crop, place=place)
+        if not _said_before(line, history):
+            lines.append(line)
+        alts = res.get("alternatives") or []
+        if alts:
+            lines.append(t(lang, "nf_alts", place=place, crops=", ".join(local_name(c, lang) for c in alts)))
+        else:
+            from chat_scope import supported_list_text
+            lines.append(supported_list_text(lang))
+        m = msp_line(res, lang)
+        if m:
+            lines.append(m)
+        return "\n".join(lines)
+
+    # 1. Same-district markets
+    if res["district_markets"]:
+        lines.append(t(lang, "nf_district_head", place=place))
+        for d in res["district_markets"]:
+            key = "nf_district_stale" if d["stale"] else "nf_district_fresh"
+            lines.append(t(lang, key, market=d["market"], price=_money(d["price_rs_qtl"]),
+                           date=fmt_date(d["date"], lang)))
+    # 2. Today's live prices in the state
+    ls = res["live_state"]
+    if ls["markets"]:
+        lines.append(t(lang, "nf_live_head", state=state_name(ls["state"], lang), date=fmt_date(ls["date"], lang)))
+        for o in ls["markets"]:
+            km = "" if o["distance_km"] is None else t(lang, "nf_km_approx", km=o["distance_km"])
+            lines.append(t(lang, "nf_live_line", market=o["market"], district=o["district"],
+                           price=_money(o["price_rs_qtl"]), km=km))
+    else:
+        line = t(lang, "nf_live_none", crop=crop, state=state_name(ls["state"], lang) or place)
+        if not _said_before(line, history):
+            lines.append(line)
+    # 3. Nearest mandis with recent data, best marked
+    if res["nearest"]:
+        lines.append(t(lang, "nf_near_head", crop=crop, place=place))
+        for i, o in enumerate(res["nearest"], 1):
+            lines.append(t(lang, "nf_near_line", i=i, mandi=near_label(o, lang), km=o["distance_km"],
+                           price=_money(o["price_rs_qtl"]), src=source_label(o, lang),
+                           net=_money(o["net_per_qtl"]), total=_total(o, qty, lang))
+                         + (" 🏆" if o["is_best"] else ""))
+        b = res["best"]
+        lines.append(t(lang, "nf_best", mandi=local_name(b["mandi"], lang), km=b["distance_km"],
+                       net=_money(b["net_per_qtl"]), total=_total(b, qty, lang)))
+        lines.append(t(lang, "nf_costs_note"))
+    # 4. Wheat MSP reference
+    m = msp_line(res, lang)
+    if m:
+        lines.append(m)
     return "\n".join(lines)
 
 
-def nearest_answer(message: str, history: list | None = None, lang: str = "en",
-                   override: dict | None = None) -> dict | None:
-    """
-    Answer with the nearest markets that have data when (a) the farmer's mandi (or a mandi they
-    named) has no usable data for the crop, or (b) they ask for the nearest/nearby mandi.
-    Returns {"reply", "tools_used", "tool_results"} or None when the normal flow should answer.
-    """
-    from chat_scope import (SUPPORTED_BUY_MANDIS, excluded_pairs, excluded_reply, find_mandis)
-    try:
-        from offline_bot import parse
-        p = parse(message, history or [], lang, override=override)
-    except Exception:
-        return None
-    crop = p.get("crop")
-    if not crop:
-        return None
-    excluded = excluded_pairs()
-    asked = asks_nearest(message)
-    named = find_mandis(message)
-    if override and override.get("origin_mandi"):
-        named = [override["origin_mandi"]] + named
-    bad = [m for m in named if (crop, m) in excluded]
-    if p.get("intent") in ("live_price", "model_info") and not asked and not bad:
-        return None  # today's price in every mandi / model accuracy need no origin mandi
-    origin = (next((m for m in named if m in SUPPORTED_BUY_MANDIS), None)
-              or p.get("origin_mandi") or DEFAULT_BUY_MANDI)
-    assumed = not any(m in SUPPORTED_BUY_MANDIS for m in named) and not p.get("origin_mandi")
-    if not bad and not named and (crop, origin) in excluded:
-        bad = [origin]
-    if not bad and not asked:
-        return None
-    center = bad[0] if bad else origin
-    show_net = center in SUPPORTED_BUY_MANDIS  # costs are from the farmer's own mandi
-    args = {"crop": crop, "origin_mandi": center, "quantity_qtl": p.get("quantity_qtl")}
-    try:
-        res = tool_get_nearest_mandi_options(excluded=excluded, **args)
-    except Exception as e:
-        logging.exception(f"[nearest_mandi] failed: {e}")
-        res = None
-    if not res or not res["nearest"]:
-        if bad:  # truly nothing anywhere: the honest reply, once
-            return {"reply": excluded_reply(crop, center, lang, excluded), "tools_used": [], "tool_results": []}
-        return None
-    return {"reply": build_reply(res, lang, origin_assumed=assumed and center == origin, show_net=show_net),
-            "tools_used": ["get_nearest_mandi_options"],
-            "tool_results": [{"tool": "get_nearest_mandi_options", "args": args, "result": res}]}
+def answer(p: dict, center: str, history: list | None, tools: list, results: list) -> str:
+    """Offline handler: run the tool for `center`, record it, return the localized reply."""
+    L = p.get("lang", "en")
+    args = {"crop": p["crop"], "mandi": center, "quantity_qtl": p.get("quantity_qtl")}
+    res = tool_get_nearby_options(**args)
+    tools.append("get_nearby_options")
+    results.append({"tool": "get_nearby_options", "args": args, "result": res})
+    if "error" in res:
+        from lang_data import t
+        return t(L, "generic_err")
+    assumed = bool(p.get("origin_assumed")) and center == (p.get("origin_mandi") or DEFAULT_BUY_MANDI)
+    return build_reply(res, L, history, origin_assumed=assumed)

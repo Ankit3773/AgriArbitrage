@@ -33,6 +33,19 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 | `live_strip.py` | Greeting strip: one real Agmarknet price per crop (`live_prices`), the 4 crops looked up in parallel inside a 20 s budget, cached 10 min (empty strip retried after 1 min). A crop that times out or has no price today is left out; no prices at all → no strip. |
 | `tests/test_flow.py` | 38 tests: slot-filling with missing quantity / missing crop (then quantity, then mandi) / all present, in en/hi/pa; typed "other" quantity; unclear answer; new question replaces the open one; profit prices kept through the flow; forged `pending`; LLM mode asks before calling a provider; follow-up chips per intent and in 3 languages, each chip parsing to its intent and answering without a new question; cost breakdown; sell-timing numbers vs `profit_calculator`, hidden without the CSV; card fields for stepper/share; live strip with all / some / no prices. |
 
+| `nearest_mandi.py` | Never-dead-end fallback chain (2026-12-02). For a crop × mandi that is excluded for lack of real data or has no price in the last 14 days (e.g. Wheat at Amritsar, Jalandhar, Ludhiana), and for "nearest / nearby / aas paas / najdeek / paas wali / ਨੇੜੇ / नज़दीकी mandi" questions, `tool_get_nearby_options` (LLM tool `get_nearby_options`) returns every level that has data, each with date and source: (1) same-district markets from `data/processed/real_history_markets.csv` (last reported price per market), (2) today's live Agmarknet price in every market of the origin's state (`live_prices.get_live_region_rows`, km estimated from district HQ coordinates × 1.25, shown with "~"), (3) the nearest `config.py` mandis with recent data ranked by `config.get_distance_km`, each costed with the chat's cost model (freight, 2% fee, loading, `crop_costs.py` transit loss) for the farmer's quantity, best one marked, (4) for wheat the MSP reference, (5) if nothing exists: one honest line, what does have data and a tap chip for the nearest mandi. A "no data" sentence already said in the conversation is not repeated (offline and LLM replies). Offline bot, slot flow (no quantity question for these cases), follow-up chips and the `nearby` card all use it. | The bot used to repeat "not enough data for Amritsar" and could not answer "nearest mandi". |
+| `tests/test_nearby_fallback.py`, `tests/fixtures/history/` | Wheat@Amritsar "100 quintal gehun Amritsar se bechna hai" + follow-up "nearest mandi batao" in en/hi/pa, offline and Gemini mode (mocked Gemini that calls the tool, and one that only says "no data" and is replaced); numbers vs the cost model; Wheat@Jalandhar and Wheat@Ludhiana; Onion@Amritsar unchanged; nearby intent words; live state markets; the "truly nothing" case says it once and offers a chip. | Regression tests for the reported bug. |
+
+### Note for the team: wheat MSP
+
+`config.py` still has `"msp": 2275` for Wheat (an older season). The current MSP is **Rs 2,585/qtl for RMS 2026-27**
+(DES MSP statement; PIB, Oct 2025). We did not edit `config.py` (project rule); the chat layer keeps its own constant
+`nearest_mandi.WHEAT_MSP_RS_QTL = 2585` with its source and shows it as a reference line for wheat. Please update
+`config.py` (and re-run the pipeline) if the pipeline's MSP logic should use the current value.
+
+The cost model has no vehicle tier by quantity: freight is a flat `config.FREIGHT_PER_QTL_KM` (Rs 0.22/qtl/km) for any
+load, so the nearby totals scale linearly with quantity.
+
 ## Changed files
 
 | File | What changed | Why |
@@ -63,3 +76,4 @@ Every file added or changed for the AgriBot chat layer, compared with the teamma
 10. `d1acea9` live sell: LLM reply checks, docs
 11. phase 7: interactive conversation (slot-filling, follow-up chips, stepper, sell today vs wait, WhatsApp share, live strip, hands-free)
 12. chat audit: sell locally when every trip loses money, follow-ups keep tapped slots, kg units, Hinglish 'rukna', profit-with-prices skips quantity, wheat-without-origin reply (tests/test_audit_fixes.py)
+13. nearby fallback chain (`nearest_mandi.py`, `get_nearby_options` tool, `nearby` card, wheat MSP reference)

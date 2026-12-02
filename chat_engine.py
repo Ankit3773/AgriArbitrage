@@ -429,7 +429,43 @@ def tool_get_live_sell_options(crop: str, origin_mandi: str = "Amritsar", quanti
 #  TOOL REGISTRY (Groq / OpenAI JSON Schema Format)
 # ════════════════════════════════════════════════════════════════════════════════
 
+def tool_get_nearby_options(crop: str, mandi: str = None, quantity_qtl: float = None) -> dict:
+    """
+    Fallback chain when a crop has no current data at a mandi (nearest_mandi.py): same-district
+    markets (last reported), today's live prices in the state, nearest mandis with recent data
+    (costed, best marked) and the wheat MSP reference.
+    """
+    from nearest_mandi import tool_get_nearby_options as _nearby
+    return _nearby(crop, mandi, quantity_qtl)
+
+
 TOOL_DEFS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_nearby_options",
+            "description": (
+                "NEVER-DEAD-END fallback. Call this INSTEAD of saying 'no data' whenever a crop has no current "
+                "price data at the farmer's mandi (see NOT ENOUGH REAL DATA), and whenever the farmer asks for "
+                "the nearest / nearby / aas paas / najdeek / paas wali mandi. Returns, each with date and source: "
+                "origin_last (last trade at the farmer's mandi), district_markets (other markets in the same "
+                "district, last reported price + date), live_state (today's live Agmarknet prices in the state, "
+                "~approximate km), nearest (mandis with recent prices ranked by distance, with net_per_qtl after "
+                "transport, mandi fee, loading and transit loss, total_net_rs for the quantity, is_best) and, for "
+                "wheat, msp (minimum support price reference)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string", "description": "Crop name: Potato, Onion, Tomato or Wheat"},
+                    "mandi": {"type": "string",
+                              "description": "The farmer's mandi (origin), e.g. Amritsar, Jalandhar, Ludhiana, Phagwara"},
+                    "quantity_qtl": {"type": "number", "description": "Quantity in quintal, if the farmer gave one"}
+                },
+                "required": ["crop", "mandi"]
+            }
+        }
+    },
     {
         "type": "function",
         "function": {
@@ -569,6 +605,7 @@ TOOL_FN = {
     "get_model_info":      tool_get_model_info,
     "get_live_price":      tool_get_live_price,
     "get_live_sell_options": tool_get_live_sell_options,
+    "get_nearby_options":  tool_get_nearby_options,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -625,6 +662,14 @@ STRICT RULES:
    option is to SELL LOCALLY in the origin mandi at about buy_price_rs_qtl per quintal, and that every other
    mandi gives less after transport and costs (say "less than selling locally", not "profit").
    For one route with a negative net, add that selling locally gives more.
+12. NEVER DEAD-END: if a crop has no current data at the farmer's mandi, or the farmer asks for the nearest /
+   nearby / aas paas / najdeek mandi, call get_nearby_options(crop, mandi, quantity_qtl) and answer from it.
+   Never reply only "no data". Use the crop, mandi and quantity from earlier in the conversation.
+   Show every level that has data, each with its date and source: first origin_last as "<mandi>: no current
+   <crop> trade (last <price> on <date>, <market>)" (skip it if you already said it), then district_markets
+   (say "last reported" when stale is true), then live_state, then the nearest list (distance, price, date,
+   what the farmer gets per quintal and in total) and recommend the one with is_best. For wheat add the msp
+   line (msp_rs_qtl, season, source) and that Punjab mandis buy wheat mostly at MSP in April-June.
 """
 
 
@@ -686,13 +731,6 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     # ── Supported scope (config.py crops/mandis only) ────────────────────────
     data_source = get_data_source()
     scoped = scope_check(message, lang)
-    if not scoped and form is None:
-        # No usable data for the crop at the farmer's mandi (e.g. Wheat at Amritsar), or "nearest mandi?":
-        # answer with the nearest markets that DO have prices (nearest_mandi.py), never a bare "no data".
-        near = _nearest(message, safe_history, lang)
-        if near:
-            return {**near, "lang": lang, "data_source": data_source, "card": None, "options": None,
-                    "pending": None, "followups": _followups(None, lang)}
     if scoped:
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
@@ -721,10 +759,6 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
                 "options": flow["options"], "pending": flow["pending"], "followups": []}
     if flow:
         message = flow["message"]  # with slots collected from taps, e.g. "... (10 quintal Potato, from Amritsar)"
-        near = _nearest(message, safe_history, lang)
-        if near:
-            return {**near, "lang": lang, "data_source": data_source, "card": None, "options": None,
-                    "pending": None, "followups": _followups(None, lang)}
 
     # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
     # so the get_live_sell_options tool call inside the LLM turn is instant.
@@ -735,6 +769,12 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     messages.extend(safe_history)
     # Synonym normalisation: Hinglish / Devanagari / Gurmukhi names -> config.py names for the tools.
     hint = canonical_hint(message)
+    fb = _fallback_case(message, safe_history, lang)
+    if fb:  # tell the LLM which call answers this, with the slots from the whole conversation
+        hint = (hint + "\n" if hint else "") + (
+            f"[No current {fb[0]} data at {fb[1]} (or the farmer asks for the nearest mandi): call "
+            f"get_nearby_options(crop={fb[0]}, mandi={fb[1]}"
+            + (f", quantity_qtl={fb[2]:g}" if fb[2] else "") + "). Never reply only 'no data'.]")
     messages.append({"role": "user", "content": message + ("\n" + hint if hint else "")})
 
     try:
@@ -762,6 +802,23 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         except Exception as e:
             logging.warning(f"sell-locally rule skipped: {e}")
 
+    if fb and out.get("provider") in ("gemini", "groq") and not any(
+            tr.get("tool") == "get_nearby_options" and "error" not in (tr.get("result") or {})
+            for tr in out.get("tool_results", [])):
+        # The LLM skipped the fallback tool (it would dead-end on "no data"): answer from the chain.
+        try:
+            import offline_bot
+            o = offline_bot.answer(message, safe_history, lang)
+            if o.get("tool_results"):
+                logging.info(f"[chat] {out.get('provider')} reply replaced: nearby fallback tool not called")
+                out = {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],
+                       "provider": "offline"}
+        except Exception as e:
+            logging.warning(f"nearby fallback rule skipped: {e}")
+
+    if fb and out.get("provider") in ("gemini", "groq"):
+        out["reply"] = _drop_repeated_status(out.get("reply", ""), safe_history, fb[1], lang)
+
     from chat_cards import build_card
     card = build_card(out.get("tool_results", []), message, safe_history, lang, data_source)
     reply = out.get("reply", "")
@@ -781,23 +838,32 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     }
 
 
-def _nearest(message: str, history: list, lang: str, override: dict | None = None) -> dict | None:
-    """
-    Nearest-mandi answer (nearest_mandi.py) when the crop has no usable data at the farmer's mandi or
-    the farmer asks for the nearest mandi; else None. Falls back to the honest scope reply on error.
-    """
+def _fallback_case(message: str, history: list, lang: str):
+    """(crop, mandi, quantity) when the answer needs the nearby fallback chain, else None."""
     try:
-        from nearest_mandi import nearest_answer
-        out = nearest_answer(message, history, lang, override=override)
-        if out:
-            logging.info(f"[chat] provider=nearest tools={out['tools_used']}")
-            return {**out, "provider": "nearest" if out["tools_used"] else "scope"}
-        return None
+        import nearest_mandi
+        import offline_bot
+        p = offline_bot.parse(message, history, lang)
+        center = nearest_mandi.fallback_center(p, message)
+        return (p["crop"], center, p.get("quantity_qtl")) if center else None
     except Exception as e:
-        logging.exception(f"nearest-mandi fallback failed: {e}")
-        from chat_scope import series_check
-        excl = series_check(message, history, lang, override=override)
-        return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope"} if excl else None
+        logging.warning(f"fallback check skipped: {e}")
+        return None
+
+
+def _drop_repeated_status(reply: str, history: list, mandi: str, lang: str) -> str:
+    """Never say the same "<mandi>: no current <crop> trade" sentence twice in a conversation (LLM replies)."""
+    try:
+        from chat_scope import local_name
+        names = {mandi, local_name(mandi, lang)}
+        said = {l.strip() for h in history if h.get("role") == "assistant"
+                for l in (h.get("content") or "").splitlines() if l.strip()}
+        kept = [l for l in (reply or "").splitlines()
+                if not (l.strip() in said and any(n in l for n in names))]
+        return "\n".join(kept).strip() or reply
+    except Exception as e:  # pragma: no cover
+        logging.warning(f"repeat check skipped: {e}")
+        return reply
 
 
 def _sell_local_case(tool_results: list) -> bool:
@@ -879,9 +945,9 @@ def _prefetch_live(message: str, history: list) -> None:
     try:
         import offline_bot
         p = offline_bot.parse(message, history)
-        if p.get("crop") and p.get("intent") == "where_to_sell":
+        if p.get("crop") and p.get("intent") in ("where_to_sell", "nearby"):
             import live_prices
-            live_prices.get_live_mandi_prices(p["crop"])
+            live_prices.get_live_mandi_prices(p["crop"])  # also warms the Punjab rows of the nearby chain
     except Exception as e:  # warming the cache is optional
         logging.warning(f"live price prefetch skipped: {e}")
 
@@ -908,9 +974,6 @@ def _run_form(form: dict, message: str, history: list, lang: str, data_source: s
         qty = 0.0
     qty = qty if 0 < qty <= 100000 else None
     clean = {"crop": crop, "origin_mandi": origin, "quantity_qtl": qty}
-    near = _nearest(message, history, lang, override=clean)
-    if near:
-        return {**near, "lang": lang, "data_source": data_source, "card": None}
     o = offline_bot.answer(message, history, lang, override=clean)
     card = build_card(o["tool_results"], message, history, lang, data_source, form=clean)
     return {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],

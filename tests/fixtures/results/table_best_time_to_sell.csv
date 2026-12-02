@@ -1,0 +1,17 @@
+crop,buy_at,best_sell_mandi,best_sell_date,days_ahead,buy_price,expected_price,expected_profit,advice
+Onion,Amritsar,Jaipur,2026-11-28,1,1416.5,3400.0,1716.94,Sell now
+Potato,Amritsar,Jaipur,2026-11-28,1,1163.8,1400.0,38.64,Sell now
+Tomato,Amritsar,Delhi,2026-11-28,1,1680.0,1827.46,-59.7,Sell now
+Wheat,Amritsar,Jaipur,2026-11-28,1,2275.0,2880.0,381.08,Sell now
+Onion,Jalandhar,Jaipur,2026-11-28,1,3500.0,3400.0,-348.96,Sell now
+Onion,Ludhiana,Jaipur,2026-11-28,1,4000.0,3400.0,-835.54,Sell now
+Onion,Phagwara,Jaipur,2026-11-28,1,1555.7,3400.0,1600.18,Sell now
+Potato,Jalandhar,Jaipur,2026-11-28,1,800.0,1400.0,420.04,Sell now
+Potato,Ludhiana,Jaipur,2026-11-28,1,700.0,1400.0,533.46,Sell now
+Potato,Phagwara,Jaipur,2026-11-28,1,1170.5,1400.0,54.38,Sell now
+Tomato,Jalandhar,Delhi,2026-11-28,1,1975.0,1827.46,-329.0,Sell now
+Tomato,Ludhiana,Delhi,2026-11-28,1,1840.0,1827.46,-180.58,Sell now
+Tomato,Phagwara,Delhi,2026-11-28,1,1775.6,1827.46,-124.98,Sell now
+Wheat,Jalandhar,Jaipur,2026-11-28,1,2275.0,2880.0,398.68,Sell now
+Wheat,Ludhiana,Jaipur,2026-11-28,1,2275.0,2880.0,412.1,Sell now
+Wheat,Phagwara,Jaipur,2026-11-28,1,2275.0,2880.0,403.52,Sell now

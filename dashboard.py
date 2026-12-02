@@ -954,6 +954,21 @@ def page_html():
       margin-left: 3px; background: var(--green2); color: white; vertical-align: middle;
     }
     .ac-tag.asked { background: var(--accent); }
+    /* Nearby fallback card (no current data at the farmer's mandi) */
+    .ac-status { margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: #fff8e1; color: #6d4c00;
+                 border: 1px solid #ffe082; font-size: 12.5px; line-height: 1.4; }
+    .ac-nb { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .ac-nb-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 10px;
+                 border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.35; }
+    .ac-nb-row:first-child { border-top: 0; }
+    .ac-nb-row.best { background: #e8f5e9; }
+    .ac-nb-row .nm { font-weight: 700; }
+    .ac-nb-row .rt { text-align: right; font-weight: 800; color: var(--green); white-space: nowrap; }
+    .ac-nb-row .sub { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }
+    .ac-sec { margin-top: 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .ac-mini { margin: 3px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }
+    .ac-msp { margin-top: 10px; padding: 7px 10px; border-radius: 10px; background: #fffde7;
+              border: 1px solid #fff59d; font-size: 12px; line-height: 1.4; }
     .ac-suno {
       margin-top: 10px; width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer;
       background: var(--bg); border: 2px solid var(--green2); color: var(--green);
@@ -1474,7 +1489,78 @@ def page_html():
     return {v: v, s: fmtINR(v)};
   }
 
+  // Nearby fallback card: every text and number is a ready string from the server (nearest_mandi.py).
+  function renderNearbyCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    let title = (CROP_ICON[card.crop] || '🌱') + ' ' + card.crop_label;
+    if (card.qty_label) title += ' · ' + card.qty_label;
+    head.appendChild(el('div', 'ac-title', title + ' · ' + fill(CL('from'), {origin: card.origin_label})));
+    if (card.data_source === 'real') head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    if (card.status) box.appendChild(el('div', 'ac-status', '⚠️ ' + card.status));
+    const b = card.best;
+    if (b) {
+      const best = el('div', 'ac-best');
+      best.appendChild(el('div', 'ac-k', card.best_title));
+      best.appendChild(el('div', 'ac-mandi', '🏆 ' + b.label));
+      const nums = el('div', 'ac-nums');
+      const n1 = el('div');
+      n1.appendChild(el('div', 'ac-v', b.net_inr));
+      n1.appendChild(el('div', 'ac-l', card.get_label));
+      nums.appendChild(n1);
+      if (b.total_inr && card.total_label) {
+        const n2 = el('div');
+        n2.appendChild(el('div', 'ac-v', b.total_inr));
+        n2.appendChild(el('div', 'ac-l', card.total_label));
+        nums.appendChild(n2);
+      }
+      best.appendChild(nums);
+      best.appendChild(el('div', 'ac-facts', '📍 ' + b.km_label + ' · ' + b.price_inr + ' · ' + b.src_label));
+      box.appendChild(best);
+    }
+    if ((card.rows || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.rows_title));
+      const tbl = el('div', 'ac-nb');
+      card.rows.forEach((r, i) => {
+        const row = el('div', 'ac-nb-row' + (r.is_best ? ' best' : ''));
+        row.appendChild(el('div', 'nm', (i + 1) + '. ' + r.label + (r.is_best ? ' 🏆' : '')));
+        row.appendChild(el('div', 'rt', r.net_inr));
+        row.appendChild(el('div', 'sub', r.km_label + ' · ' + r.price_inr + ' · ' + r.src_label
+                                         + (r.total_inr && card.total_label ? ' · ' + r.total_inr + ' ' + card.total_label : '')));
+        tbl.appendChild(row);
+      });
+      box.appendChild(tbl);
+    }
+    if ((card.district || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.district_title));
+      const ul = el('ul', 'ac-mini');
+      card.district.forEach(d => ul.appendChild(el('li', null, d.label + ': ' + d.price_inr + ' · ' + d.when)));
+      box.appendChild(ul);
+    }
+    box.appendChild(el('div', 'ac-sec', card.live_title));
+    if ((card.live || []).length) {
+      const ul = el('ul', 'ac-mini');
+      card.live.forEach(o => ul.appendChild(el('li', null, o.label + ': ' + o.price_inr + (o.km_label ? ' · ' + o.km_label : ''))));
+      box.appendChild(ul);
+    }
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if (card.note) box.appendChild(el('div', 'ac-facts', card.note));
+    if (card.summary) {
+      const sb = el('button', 'ac-suno', CL('suno'));
+      sb.type = 'button';
+      sb.title = CL('suno_title');
+      sb.onclick = () => {
+        if (speakingBtn === sb) { stopSpeaking(); return; }
+        speakText(card.summary, card.lang || chatLang, sb);
+      };
+      box.appendChild(sb);
+    }
+    return box;
+  }
+
   function renderCard(card) {
+    if (card && card.type === 'nearby') return renderNearbyCard(card);
     const box = el('div', 'agri-card');
     if (card._q0 === undefined) card._q0 = card.quantity_qtl || null;
     const updaters = [];                      // re-run when the farmer changes the quantity

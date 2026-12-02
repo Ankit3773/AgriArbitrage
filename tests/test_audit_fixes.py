@@ -175,14 +175,15 @@ def test_model_mape_is_rounded():
 
 
 # ── Real data: wheat has no Punjab mandi ─────────────────────────────────────
-def test_wheat_without_origin_uses_nearest_mandi(real_results):  # noqa: F811
-    # No Punjab mandi has enough wheat data: answer from the assumed origin's nearest mandis with data.
+def test_wheat_without_origin_asks_then_falls_back(real_results):  # noqa: F811
+    # No mandi named: the flow asks quantity and mandi with tap buttons, then the fallback chain answers.
     r = ask("ਕਣਕ", "pa")
-    assert r["provider"] == "nearest"
-    assert "ਅੰਮ੍ਰਿਤਸਰ" in r["reply"] and "ਦਿੱਲੀ" in r["reply"] and "ਕਿਲੋਮੀਟਰ" in r["reply"]
-    r = ask("Where should I sell wheat?")
-    assert "I took Amritsar as your mandi" in r["reply"]
-    assert "Nearest with data: Delhi" in r["reply"]
+    assert r["provider"] == "flow" and r["pending"]["ask"] == "quantity"
+    r = ask("10", "pa", pending=r["pending"])
+    assert r["pending"]["ask"] == "origin"
+    r = ask("ਅੰਮ੍ਰਿਤਸਰ", "pa", pending=r["pending"])
+    assert r["tools_used"] == ["get_nearby_options"]
+    assert "ਅੰਮ੍ਰਿਤਸਰ" in r["reply"] and "ਦਿੱਲੀ" in r["reply"]
 
 
 def test_wheat_today_price_is_not_blocked(real_results):  # noqa: F811

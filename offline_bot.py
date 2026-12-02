@@ -48,7 +48,7 @@ _PRICE_WORDS = ["price", "rate", "bhav", "bhaav", "bhaw", "daam", "dam", "mandi 
 
 _QTY_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ"
-    r"|kgs?|kilos?|kilograms?|किलो|ਕਿਲੋ)(?![a-z])"
+    r"|kgs?|kilos?|kilograms?|किलोग्राम|ਕਿਲੋਗ੍ਰਾਮ|किलो|ਕਿਲੋ)(?![a-z]|मी|ਮੀ)"  # not "किलोमीटर"/"ਕਿਲੋਮੀਟਰ" (km)
 )
 _NUM_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
 
@@ -69,6 +69,12 @@ def detect_intent(text: str, explicit: bool = False):
     when no keyword was found and "where_to_sell" is only the default (e.g. "aur Delhi mein?").
     """
     t = normalize_text(text)
+    try:  # "nearest / nearby / aas paas / najdeek / ਨੇੜੇ mandi" beats every other keyword
+        from nearest_mandi import asks_nearby
+        if asks_nearby(text):
+            return ("nearby", True) if explicit else "nearby"
+    except ImportError:  # pragma: no cover
+        pass
     for intent, words in _INTENTS:
         # "today's price" beats the generic price forecast; profit/timing/accuracy questions stay as they are.
         if intent == "forecast" and _is_live_price(t):
@@ -675,7 +681,14 @@ def answer(message: str, history: list | None = None, lang: str = "en", override
         reply = _help_reply(lang)
     else:
         try:
-            reply = _HANDLERS[p["intent"]](p, tools, results)
+            # No current data for the crop at the farmer's mandi, or "nearest mandi?": walk the
+            # fallback chain (nearest_mandi.py) instead of dead-ending on "no data".
+            import nearest_mandi
+            center = nearest_mandi.fallback_center(p, message)
+            if center:
+                reply = nearest_mandi.answer(p, center, history, tools, results)
+            else:
+                reply = _HANDLERS[p["intent"]](p, tools, results)
         except Exception as e:  # never let the offline bot crash the chat
             import logging
             logging.exception(f"offline_bot handler failed: {e}")

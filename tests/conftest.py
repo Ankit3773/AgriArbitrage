@@ -5,6 +5,7 @@ Tests never touch the network or the real results/ folder:
   * results CSVs come from tests/fixtures/results (a small synthetic copy)
   * DEMO_MODE=1 (offline rule-based bot) unless a test sets up providers itself
   * the live Agmarknet lookup is stubbed to "no live price today"
+  * the per-market history (nearest_mandi.py) comes from tests/fixtures/history, "today" = 2026-12-02
   * the per-IP rate limiter is reset before every test
 """
 import shutil
@@ -15,6 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "results"
+HISTORY = Path(__file__).resolve().parent / "fixtures" / "history" / "real_history_markets.csv"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -39,6 +41,10 @@ def offline_env(monkeypatch):
                 "source": "Agmarknet (data.gov.in)", "message": "stub: no live price in tests"}
     import live_prices
     monkeypatch.setattr(live_prices, "get_live_mandi_prices", no_live)
+    import nearest_mandi
+    from datetime import date
+    monkeypatch.setattr(nearest_mandi, "MARKETS_PATH", HISTORY)
+    monkeypatch.setattr(nearest_mandi, "_today", lambda: date(2026, 12, 2))
     monkeypatch.setattr(live_prices, "get_live_region_rows",
                         lambda crop, states: {"rows": [], "failed_states": [], "api_ok": True})
     yield

@@ -326,6 +326,85 @@ def _live_card(res: dict, message: str, history, lang: str, data_source: str, fo
     return card
 
 
+def _nearby_result(tool_results: list):
+    """The latest successful get_nearby_options result (fallback chain), or None."""
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if tr.get("tool") == "get_nearby_options" and isinstance(res, dict) and "error" not in res:
+            return res
+    return None
+
+
+def _nearby_card(res: dict, lang: str, data_source: str) -> dict:
+    """
+    Card for the fallback chain (nearest_mandi.py): status of the farmer's mandi, ranked nearby
+    mandis with the best one highlighted, same-district markets, today's live prices in the state and,
+    for wheat, the MSP reference. Every text is localized here; every number is from the tool JSON.
+    """
+    import nearest_mandi as nf
+    from chat_scope import fmt_inr
+
+    def money(v):
+        v = float(v)
+        return fmt_inr(v, 0 if v == int(v) else 2)
+
+    crop, center, qty = res["crop"], res["mandi"], res.get("quantity_qtl")
+    qty_txt = t(lang, "qty", q=f"{qty:g}") if qty else None
+    rows = []
+    for o in res.get("nearest") or []:
+        rows.append({
+            "mandi": o["mandi"], "label": nf.near_label(o, lang), "km": o["distance_km"],
+            "km_label": f"{o['distance_km']} {t(lang, 'km_u')}",
+            "price_inr": money(o["price_rs_qtl"]), "src_label": nf.source_label(o, lang),
+            "net_per_qtl": o["net_per_qtl"], "net_inr": money(o["net_per_qtl"]),
+            "total_inr": money(o["total_net_rs"]) if qty and "total_net_rs" in o else None,
+            "is_best": bool(o.get("is_best")),
+        })
+    best = next((r for r in rows if r["is_best"]), None)
+    district = [{"label": d["market"], "price_inr": money(d["price_rs_qtl"]), "stale": d["stale"],
+                 "when": t(lang, "nf_card_last" if d["stale"] else "nf_card_on", date=nf.fmt_date(d["date"], lang))}
+                for d in res.get("district_markets") or []]
+    ls = res.get("live_state") or {}
+    live = [{"label": f"{o['market']} ({o['district']})", "price_inr": money(o["price_rs_qtl"]),
+             "km_label": (f"~{o['distance_km']} {t(lang, 'km_u')}" if o.get("distance_km") is not None else "")}
+            for o in ls.get("markets") or []]
+    status = nf.status_line(res, lang)
+    msp = nf.msp_line(res, lang)
+    summary_parts = [status] if status else []
+    if best:
+        b = next(o for o in res["nearest"] if o.get("is_best"))
+        summary_parts.append(t(lang, "nf_best", mandi=local_name(b["mandi"], lang), km=b["distance_km"],
+                               net=money(b["net_per_qtl"]), total=nf._total(b, qty, lang)).replace("🏆 ", ""))
+    elif res.get("nothing"):
+        summary_parts.append(t(lang, "nf_nothing", crop=local_name(crop, lang), place=local_name(center, lang)))
+    return {
+        "type": "nearby",
+        "crop": crop, "crop_label": local_name(crop, lang),
+        "origin": center, "origin_label": local_name(center, lang),
+        "quantity_qtl": qty, "qty_label": qty_txt,
+        "status": status,
+        "best": best,
+        "best_title": t(lang, "nf_card_best"),
+        "get_label": t(lang, "nf_card_get"),
+        "total_label": t(lang, "nf_card_total", qty=qty_txt) if qty_txt else None,
+        "rows": rows,
+        "rows_title": t(lang, "nf_near_head", crop=local_name(crop, lang), place=local_name(center, lang)),
+        "district": district,
+        "district_title": t(lang, "nf_district_head", place=local_name(center, lang)),
+        "live": live,
+        "live_title": (t(lang, "nf_live_head", state=nf.state_name(ls.get("state", ""), lang),
+                         date=nf.fmt_date(ls.get("date"), lang))
+                       if live else t(lang, "nf_live_none", crop=local_name(crop, lang),
+                                      state=nf.state_name(ls.get("state", ""), lang) or local_name(center, lang))),
+        "msp": msp,
+        "note": t(lang, "nf_costs_note") if rows else None,
+        "nothing": bool(res.get("nothing")),
+        "summary": " ".join(summary_parts),
+        "data_source": data_source,
+        "lang": lang,
+    }
+
+
 def _stamp(card):
     """Date for the WhatsApp share text: today's live price date, else today's date."""
     if card is not None:
@@ -346,6 +425,9 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
 
     lang = norm_lang(lang)
     try:
+        nearby = _nearby_result(tool_results)
+        if nearby:
+            return _stamp(_nearby_card(nearby, lang, data_source))
         live = _live_sell_result(tool_results)
         if live and live.get("crop") in SUPPORTED_CROPS:
             return _stamp(_live_card(live, message, history, lang, data_source, form))
