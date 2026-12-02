@@ -205,6 +205,11 @@ def parse(message: str, history: list | None = None, lang: str = "en", override:
         intent = "mandi_profit"  # "aur Delhi mein?": numbers for that one mandi
     if not crops and (intent in ("forecast", "live_price") or (not matched and mandis)):
         intent = "mandi_overview"  # "price in Amritsar?" / "Amritsar?" with no crop anywhere: all crops there
+    elif (not matched and not mandis and parse_quantity(message) is None and not find_crops(message)
+          and not override):
+        # No keyword and no crop / mandi / quantity of its own ("tell me a joke", "ok", "hmm"): a general
+        # message, not a repeat of the last where-to-sell question with the crop from history.
+        intent = "general"
     p = {
         "crop": crops[0] if crops else None,
         "quantity_qtl": qty,
@@ -732,6 +737,9 @@ def answer(message: str, history: list | None = None, lang: str = "en", override
     elif intent == "msp":
         import general_chat
         reply = general_chat.msp_reply((find_crops(message) or [None])[0], lang)
+    elif intent in ("greeting", "thanks", "help_me", "general"):
+        import general_chat
+        reply, _ = general_chat.capability_reply(intent, lang, history)
     elif intent == "nearby" and not p["crop"]:
         import general_chat
         center = next((m for m in find_mandis(message) if m in SUPPORTED_BUY_MANDIS), None)

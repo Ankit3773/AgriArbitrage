@@ -67,9 +67,12 @@ def _assistant_texts(history) -> list:
 
 def examples(lang: str, history=None, n: int = 3) -> list:
     """n example questions, rotating per turn and skipping ones in the last two bot replies or asked lately."""
+    import zlib
     said = _assistant_texts(history)[-2:]
     asked = [h.get("content") or "" for h in history or [] if h.get("role") == "user"][-4:]
-    start = (len(_assistant_texts(history)) * n) % N_EXAMPLES
+    # the browser sends only the last 10 messages: also turn with the last reply's text (stable crc32)
+    last = (said or [""])[-1]
+    start = (len(_assistant_texts(history)) * n + zlib.crc32(last.encode("utf-8"))) % N_EXAMPLES
     order = [(start + i) % N_EXAMPLES for i in range(N_EXAMPLES)]
     pool = [t(lang, f"ex_{i}") for i in order]
     fresh = [e for e in pool if not any(e in s for s in said) and e not in asked]

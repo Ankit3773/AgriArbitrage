@@ -464,7 +464,7 @@ def _overview_card(res: dict, lang: str) -> dict:
                          if res.get("others") else None),
         "live_note": live_note,
         "highest": (t(lang, "ov_highest", crop=local_name(hi["crop"], lang), price=money(hi["price_rs_qtl"]),
-                      market=hi["market"], date=nf.fmt_date(hi["date"], lang)) if hi else None),
+                      market=hi["market"], date=nf.fmt_date(hi["date"], lang)).replace("**", "") if hi else None),
         "msp": mo.msp_text(lang),
         "source": t(lang, "ov_src"),
         "summary": mo.summary(res, lang),

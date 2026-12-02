@@ -20,6 +20,7 @@ import general_chat
 import llm_provider
 from chat_scope import local_name
 from conftest import ask
+from test_real_data import real_results  # noqa: F401  (fixture)
 from lang_data import LANGS, N_EXAMPLES, t
 
 CROP_MENU = [t(lg, "ask_crop") for lg in LANGS]
@@ -324,3 +325,20 @@ def test_gemini_mode_repeated_crop_menu_goes_to_the_llm(gemini):
 def test_offline_hint_is_stripped_before_the_offline_bot():
     out = llm_provider._offline([{"role": "user", "content": "hello\n[Mandi overview question: call x]"}], "en")
     assert "Namaste" in out["reply"]
+
+
+def test_off_topic_after_a_crop_question_is_not_answered_as_that_question(real_results):  # noqa: F811
+    # Live Gemini run: "tell me a joke" after a wheat/Ludhiana question came back as the wheat
+    # fallback chain (crop and mandi taken from history). A message with no keyword and no crop /
+    # mandi / quantity of its own is a general message.
+    msg = "Where should I sell 10 quintal wheat from Ludhiana?"
+    r1 = ask(msg)
+    assert r1["tools_used"] == ["get_nearby_options"]
+    h = [{"role": "user", "content": msg}, {"role": "assistant", "content": r1["reply"]}]
+    for text in ("tell me a joke", "ok", "hmm"):
+        r = ask(text, "en", h)
+        no_crop_menu(r)
+        assert r["tools_used"] == [] and r["card"] is None, r["reply"]
+        assert len(r["followups"]) == 3
+    r = ask("And in Delhi?", "en", h)                        # a real follow-up still uses the context
+    assert r["tools_used"]
