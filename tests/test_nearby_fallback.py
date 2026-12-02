@@ -183,12 +183,13 @@ def test_gemini_does_not_repeat_the_status_line(real_results, gemini):
 
     def gem(messages, tools, lang, tool_fn):
         out = _gemini_calls_tool(messages, tools, lang, tool_fn)
-        out["reply"] = status + "\nBest: Delhi."
+        # a real model rewords it the second time ("..., Agmarknet history)"): still dropped
+        out["reply"] = (status if not messages[1:-1] else status[:-2] + ", Agmarknet history).") + "\nBest: Delhi."
         return out
     gemini["gemini"] = gem
     r1, r2 = _turns("en")
     assert status in r1["reply"]
-    assert status not in r2["reply"] and "Best: Delhi." in r2["reply"]
+    assert "no current Wheat trade" not in r2["reply"] and "Best: Delhi." in r2["reply"]
 
 
 def _gemini_says_no_data(messages, tools, lang, tool_fn):

@@ -774,7 +774,9 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         hint = (hint + "\n" if hint else "") + (
             f"[No current {fb[0]} data at {fb[1]} (or the farmer asks for the nearest mandi): call "
             f"get_nearby_options(crop={fb[0]}, mandi={fb[1]}"
-            + (f", quantity_qtl={fb[2]:g}" if fb[2] else "") + "). Never reply only 'no data'.]")
+            + (f", quantity_qtl={fb[2]:g}" if fb[2] else "") + "). Never reply only 'no data'."
+            + (" You already told the farmer there is no current trade there: do not say it again."
+               if _status_heads(safe_history, fb[1], lang) else "") + "]")
     messages.append({"role": "user", "content": message + ("\n" + hint if hint else "")})
 
     try:
@@ -851,15 +853,38 @@ def _fallback_case(message: str, history: list, lang: str):
         return None
 
 
+def _status_heads(history: list, mandi: str, lang: str) -> set:
+    """Fixed starts of the "<mandi>: no current <crop> trade" sentence already said in this conversation."""
+    try:
+        from chat_scope import local_name
+        from lang_data import t
+        earlier = [h.get("content") or "" for h in history or [] if h.get("role") == "assistant"]
+        heads = set()
+        for c in CROPS:
+            for lg in {lang, "en"}:
+                head = t(lg, "nf_status", place=local_name(mandi, lg), crop=local_name(c, lg),
+                         price="", date="", market="").split(" (")[0].strip()
+                if any(head in txt for txt in earlier):
+                    heads.add(head)
+        return heads
+    except Exception:  # pragma: no cover
+        return set()
+
+
 def _drop_repeated_status(reply: str, history: list, mandi: str, lang: str) -> str:
     """Never say the same "<mandi>: no current <crop> trade" sentence twice in a conversation (LLM replies)."""
     try:
         from chat_scope import local_name
         names = {mandi, local_name(mandi, lang)}
-        said = {l.strip() for h in history if h.get("role") == "assistant"
-                for l in (h.get("content") or "").splitlines() if l.strip()}
-        kept = [l for l in (reply or "").splitlines()
-                if not (l.strip() in said and any(n in l for n in names))]
+        earlier = [h.get("content") or "" for h in history if h.get("role") == "assistant"]
+        said = {l.strip() for txt in earlier for l in txt.splitlines() if l.strip()}
+        heads = _status_heads(history, mandi, lang)
+
+        def repeated(line):
+            s_ = line.strip().lstrip("*⚠️ ").strip()
+            return ((line.strip() in said and any(n in line for n in names))
+                    or any(s_.startswith(h) for h in heads))
+        kept = [l for l in (reply or "").splitlines() if not repeated(l)]
         return "\n".join(kept).strip() or reply
     except Exception as e:  # pragma: no cover
         logging.warning(f"repeat check skipped: {e}")
