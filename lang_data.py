@@ -175,6 +175,7 @@ UI_STRINGS = {
             "get_model_info": "model accuracy",
             "get_live_price": "today's Agmarknet price",
             "get_live_sell_options": "today's Agmarknet sell options",
+            "get_nearest_mandi_options": "nearest mandis with data",
         },
     },
     "hi": {
@@ -242,6 +243,7 @@ UI_STRINGS = {
             "get_model_info": "मॉडल की सटीकता",
             "get_live_price": "एगमार्कनेट आज का भाव",
             "get_live_sell_options": "एगमार्कनेट आज कहाँ बेचें",
+            "get_nearest_mandi_options": "डेटा वाली नज़दीकी मंडियाँ",
         },
     },
     "pa": {
@@ -309,6 +311,7 @@ UI_STRINGS = {
             "get_model_info": "ਮਾਡਲ ਦੀ ਸ਼ੁੱਧਤਾ",
             "get_live_price": "ਐਗਮਾਰਕਨੈੱਟ ਅੱਜ ਦਾ ਭਾਅ",
             "get_live_sell_options": "ਐਗਮਾਰਕਨੈੱਟ ਅੱਜ ਕਿੱਥੇ ਵੇਚੀਏ",
+            "get_nearest_mandi_options": "ਡਾਟਾ ਵਾਲੀਆਂ ਨੇੜਲੀਆਂ ਮੰਡੀਆਂ",
         },
     },
 }
@@ -842,3 +845,53 @@ _LOCAL_UI = {
 for _lg in LANGS:
     TEMPLATES[_lg].update(_LOCAL_TEMPLATES[_lg])
     UI_STRINGS[_lg]["card"].update(_LOCAL_UI[_lg])
+
+
+# ── Nearest-mandi fallback (nearest_mandi.py, 2026-12-02) ────────────────────
+# Used when the farmer's mandi has no usable data for a crop, or they ask for the nearest mandi.
+_NEAREST_TEMPLATES = {
+    "en": {
+        "nb_head_nodata": "I don't have reliable {crop} prices for {place}, so I checked the nearest mandis that do have {crop} prices:",
+        "nb_head_asked": "Nearest mandis with {crop} prices, measured from {place}:",
+        "nb_assumed": "(I took {place} as your mandi. Tell me your mandi if it is a different one.)",
+        "nb_nearest": "📍 Nearest with data: {name}, {km} km from {place}.",
+        "nb_market": "{market} ({district} district, {state})",
+        "nb_line": "{i}. {name}: {km} km, {kind} {price}/qtl",
+        "nb_live": "today's real price ({date})",
+        "nb_forecast": "expected price (model forecast)",
+        "nb_net": "→ after transport, mandi fee, loading and transit loss you get {net}/qtl",
+        "nb_total": "= {amt} for {qty}",
+        "nb_best": "💰 Best return: {name} ({km} km), {net}/qtl after costs",
+        "nb_km_note": "(~ = approximate road distance from the map.)",
+    },
+    "hi": {
+        "nb_head_nodata": "{place} में {crop} का भरोसेमंद भाव नहीं है, इसलिए मैंने सबसे नज़दीकी मंडियाँ देखीं जहाँ {crop} का भाव है:",
+        "nb_head_asked": "{place} से सबसे नज़दीकी मंडियाँ जहाँ {crop} का भाव है:",
+        "nb_assumed": "(मैंने {place} को आपकी मंडी माना है। कोई और मंडी हो तो बताइए।)",
+        "nb_nearest": "📍 सबसे नज़दीकी मंडी (भाव के साथ): {name}, {place} से {km} किमी।",
+        "nb_market": "{market} ({district} ज़िला, {state})",
+        "nb_line": "{i}. {name}: {km} किमी, {kind} {price}/क्विंटल",
+        "nb_live": "आज का असली भाव ({date})",
+        "nb_forecast": "अनुमानित भाव (मॉडल)",
+        "nb_net": "→ ढुलाई, मंडी फीस, लदाई और रास्ते की खराबी के बाद आपको {net}/क्विंटल मिलेंगे",
+        "nb_total": "= {qty} के {amt}",
+        "nb_best": "💰 सबसे ज़्यादा कमाई: {name} ({km} किमी), खर्च के बाद {net}/क्विंटल",
+        "nb_km_note": "(~ = नक्शे से अनुमानित सड़क दूरी।)",
+    },
+    "pa": {
+        "nb_head_nodata": "{place} ਵਿੱਚ {crop} ਦਾ ਭਰੋਸੇਯੋਗ ਭਾਅ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਮੈਂ ਸਭ ਤੋਂ ਨੇੜੇ ਦੀਆਂ ਮੰਡੀਆਂ ਵੇਖੀਆਂ ਜਿੱਥੇ {crop} ਦਾ ਭਾਅ ਹੈ:",
+        "nb_head_asked": "{place} ਤੋਂ ਸਭ ਤੋਂ ਨੇੜੇ ਦੀਆਂ ਮੰਡੀਆਂ ਜਿੱਥੇ {crop} ਦਾ ਭਾਅ ਹੈ:",
+        "nb_assumed": "({place} ਨੂੰ ਤੁਹਾਡੀ ਮੰਡੀ ਮੰਨਿਆ ਹੈ। ਕੋਈ ਹੋਰ ਮੰਡੀ ਹੋਵੇ ਤਾਂ ਦੱਸੋ।)",
+        "nb_nearest": "📍 ਸਭ ਤੋਂ ਨੇੜੇ ਦੀ ਮੰਡੀ (ਭਾਅ ਸਮੇਤ): {name}, {place} ਤੋਂ {km} ਕਿਲੋਮੀਟਰ।",
+        "nb_market": "{market} ({district} ਜ਼ਿਲ੍ਹਾ, {state})",
+        "nb_line": "{i}. {name}: {km} ਕਿਲੋਮੀਟਰ, {kind} {price}/ਕੁਇੰਟਲ",
+        "nb_live": "ਅੱਜ ਦਾ ਅਸਲ ਭਾਅ ({date})",
+        "nb_forecast": "ਅੰਦਾਜ਼ਨ ਭਾਅ (ਮਾਡਲ)",
+        "nb_net": "→ ਢੁਆਈ, ਮੰਡੀ ਫੀਸ, ਲਦਾਈ ਅਤੇ ਰਸਤੇ ਦੇ ਨੁਕਸਾਨ ਤੋਂ ਬਾਅਦ ਤੁਹਾਨੂੰ {net}/ਕੁਇੰਟਲ ਮਿਲਣਗੇ",
+        "nb_total": "= {qty} ਦੇ {amt}",
+        "nb_best": "💰 ਸਭ ਤੋਂ ਵੱਧ ਕਮਾਈ: {name} ({km} ਕਿਲੋਮੀਟਰ), ਖ਼ਰਚੇ ਤੋਂ ਬਾਅਦ {net}/ਕੁਇੰਟਲ",
+        "nb_km_note": "(~ = ਨਕਸ਼ੇ ਤੋਂ ਅੰਦਾਜ਼ਨ ਸੜਕ ਦੂਰੀ।)",
+    },
+}
+for _lg in LANGS:
+    TEMPLATES[_lg].update(_NEAREST_TEMPLATES.get(_lg, _NEAREST_TEMPLATES["en"]))

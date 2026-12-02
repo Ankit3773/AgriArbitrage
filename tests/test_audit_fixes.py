@@ -175,12 +175,14 @@ def test_model_mape_is_rounded():
 
 
 # ── Real data: wheat has no Punjab mandi ─────────────────────────────────────
-def test_wheat_without_origin_names_punjab_mandis(real_results):  # noqa: F811
+def test_wheat_without_origin_uses_nearest_mandi(real_results):  # noqa: F811
+    # No Punjab mandi has enough wheat data: answer from the assumed origin's nearest mandis with data.
     r = ask("ਕਣਕ", "pa")
-    assert r["provider"] == "scope"
-    assert "ਪੰਜਾਬ" in r["reply"] and "ਜਲੰਧਰ" in r["reply"]
+    assert r["provider"] == "nearest"
+    assert "ਅੰਮ੍ਰਿਤਸਰ" in r["reply"] and "ਦਿੱਲੀ" in r["reply"] and "ਕਿਲੋਮੀਟਰ" in r["reply"]
     r = ask("Where should I sell wheat?")
-    assert "Punjab mandis" in r["reply"] and "Delhi or Jaipur" in r["reply"]
+    assert "I took Amritsar as your mandi" in r["reply"]
+    assert "Nearest with data: Delhi" in r["reply"]
 
 
 def test_wheat_today_price_is_not_blocked(real_results):  # noqa: F811

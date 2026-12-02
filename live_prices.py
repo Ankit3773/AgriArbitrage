@@ -264,6 +264,58 @@ def get_live_mandi_prices(crop: str, mandi: str | None = None) -> dict:
             "message": f"Today's real prices for {crop} from Agmarknet."}
 
 
+def get_live_region_rows(crop: str, states: list) -> dict:
+    """
+    Today's real Agmarknet rows for a config.py crop in EVERY market of the given states,
+    not only the 7 config.py mandis (used by nearest_mandi.py to find the nearest market
+    with a price today). Same cache, cleaning and "today only" rule as get_live_mandi_prices.
+
+    {"rows": [{market, district, state, variety, min/max/modal_price_rs_qtl, arrival_date}],
+     "failed_states": [...], "api_ok": bool}
+    """
+    crop = (crop or "").strip().title()
+    if crop not in CROPS or not api_key_configured() or not states:
+        return {"rows": [], "failed_states": [], "api_ok": False}
+    today = date.today()
+    with ThreadPoolExecutor(max_workers=len(states)) as pool:
+        fetched = list(pool.map(lambda s: (s, _fetch_state(crop, s)), states))
+    rows, failed, api_ok, seen = [], [], False, set()
+    for state, res in fetched:
+        if not res["ok"]:
+            failed.append(state)
+            continue
+        api_ok = True
+        for r in res["records"]:
+            st = str(r.get("state", state)).strip()
+            if st.lower() != state.lower():  # the API's state filter can leak other states
+                continue
+            key = tuple(str(r.get(k, "")).strip() for k in
+                        ("market", "district", "variety", "arrival_date", "min_price", "max_price", "modal_price"))
+            if key in seen:
+                continue
+            seen.add(key)
+            if any(w in str(r.get("variety", "")).lower() for w in _OTHER_CROP_VARIETIES.get(crop, ())):
+                continue
+            modal = _to_float(r.get("modal_price"))
+            if modal is None or modal < MIN_VALID_PRICE:
+                continue
+            if _parse_day(str(r.get("arrival_date", ""))) != today:
+                continue
+            p_min, p_max = _to_float(r.get("min_price")), _to_float(r.get("max_price"))
+            rows.append({
+                "market": str(r.get("market", "")).strip(),
+                "district": str(r.get("district", "")).strip(),
+                "state": st,
+                "variety": str(r.get("variety", "")).strip(),
+                "min_price_rs_qtl": p_min if p_min and p_min >= MIN_VALID_PRICE else modal,
+                "max_price_rs_qtl": p_max if p_max and p_max >= MIN_VALID_PRICE else modal,
+                "modal_price_rs_qtl": modal,
+                "arrival_date": str(r.get("arrival_date", "")).strip(),
+                "config_mandi": _match(str(r.get("market", "")), str(r.get("district", "")), st),
+            })
+    return {"rows": rows, "failed_states": failed, "api_ok": api_ok}
+
+
 if __name__ == "__main__":  # quick manual check: python3 live_prices.py Onion Ludhiana
     import json
     import sys

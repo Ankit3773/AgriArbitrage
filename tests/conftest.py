@@ -39,6 +39,8 @@ def offline_env(monkeypatch):
                 "source": "Agmarknet (data.gov.in)", "message": "stub: no live price in tests"}
     import live_prices
     monkeypatch.setattr(live_prices, "get_live_mandi_prices", no_live)
+    monkeypatch.setattr(live_prices, "get_live_region_rows",
+                        lambda crop, states: {"rows": [], "failed_states": [], "api_ok": True})
     yield
 
 

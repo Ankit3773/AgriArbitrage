@@ -662,7 +662,7 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
       "pending"      : dict | None — the open question; the browser sends it back with the next message
       "followups"    : list — 2-3 contextual next questions [{"label", "text"}]
     """
-    from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check, series_check
+    from chat_scope import canonical_hint, detect_lang, get_data_source, scope_check
     from lang_data import LANGS, t
 
     message = str(message or "").strip()[:MAX_MSG_CHARS]
@@ -687,8 +687,12 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     data_source = get_data_source()
     scoped = scope_check(message, lang)
     if not scoped and form is None:
-        # Real data: a crop x mandi series excluded for lack of real Agmarknet data (e.g. Wheat at Amritsar)
-        scoped = series_check(message, safe_history, lang)
+        # No usable data for the crop at the farmer's mandi (e.g. Wheat at Amritsar), or "nearest mandi?":
+        # answer with the nearest markets that DO have prices (nearest_mandi.py), never a bare "no data".
+        near = _nearest(message, safe_history, lang)
+        if near:
+            return {**near, "lang": lang, "data_source": data_source, "card": None, "options": None,
+                    "pending": None, "followups": _followups(None, lang)}
     if scoped:
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
@@ -717,11 +721,10 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
                 "options": flow["options"], "pending": flow["pending"], "followups": []}
     if flow:
         message = flow["message"]  # with slots collected from taps, e.g. "... (10 quintal Potato, from Amritsar)"
-        excl = series_check(message, safe_history, lang)
-        if excl:
-            return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope",
-                    "lang": lang, "data_source": data_source, "card": None, "options": None, "pending": None,
-                    "followups": _followups(None, lang)}
+        near = _nearest(message, safe_history, lang)
+        if near:
+            return {**near, "lang": lang, "data_source": data_source, "card": None, "options": None,
+                    "pending": None, "followups": _followups(None, lang)}
 
     # Where-to-sell question: warm the live price cache now, outside the provider's 12 s budget,
     # so the get_live_sell_options tool call inside the LLM turn is instant.
@@ -776,6 +779,25 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
         "pending":      None,
         "followups":    _followups(intent, lang, card, out.get("tool_results", []), asked),
     }
+
+
+def _nearest(message: str, history: list, lang: str, override: dict | None = None) -> dict | None:
+    """
+    Nearest-mandi answer (nearest_mandi.py) when the crop has no usable data at the farmer's mandi or
+    the farmer asks for the nearest mandi; else None. Falls back to the honest scope reply on error.
+    """
+    try:
+        from nearest_mandi import nearest_answer
+        out = nearest_answer(message, history, lang, override=override)
+        if out:
+            logging.info(f"[chat] provider=nearest tools={out['tools_used']}")
+            return {**out, "provider": "nearest" if out["tools_used"] else "scope"}
+        return None
+    except Exception as e:
+        logging.exception(f"nearest-mandi fallback failed: {e}")
+        from chat_scope import series_check
+        excl = series_check(message, history, lang, override=override)
+        return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope"} if excl else None
 
 
 def _sell_local_case(tool_results: list) -> bool:
@@ -886,11 +908,9 @@ def _run_form(form: dict, message: str, history: list, lang: str, data_source: s
         qty = 0.0
     qty = qty if 0 < qty <= 100000 else None
     clean = {"crop": crop, "origin_mandi": origin, "quantity_qtl": qty}
-    from chat_scope import series_check
-    excl = series_check(message, history, lang, override=clean)
-    if excl:
-        return {"reply": excl, "tools_used": [], "tool_results": [], "provider": "scope",
-                "lang": lang, "data_source": data_source, "card": None}
+    near = _nearest(message, history, lang, override=clean)
+    if near:
+        return {**near, "lang": lang, "data_source": data_source, "card": None}
     o = offline_bot.answer(message, history, lang, override=clean)
     card = build_card(o["tool_results"], message, history, lang, data_source, form=clean)
     return {"reply": o["reply"], "tools_used": o["tools_used"], "tool_results": o["tool_results"],
