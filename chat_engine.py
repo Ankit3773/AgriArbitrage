@@ -440,6 +440,25 @@ def tool_get_nearby_options(crop: str, mandi: str = None, quantity_qtl: float = 
     return _nearby(crop, mandi, quantity_qtl)
 
 
+def tool_get_price_trend(crop: str, mandi: str = None) -> dict:
+    """Price up or down: latest vs a week / month / year before (price_trend.py)."""
+    try:
+        from price_trend import tool_get_price_trend as _trend
+        return _trend(crop, mandi)
+    except Exception as e:
+        return {"error": f"Price trend unavailable: {e}"}
+
+
+def tool_get_cost_info(kind: str = "route", crop: str = None, origin_mandi: str = "Amritsar",
+                       target_mandi: str = None, quantity_qtl: float = None) -> dict:
+    """Freight / fee / loading / spoilage facts from the cost model (cost_info.py)."""
+    try:
+        from cost_info import tool_get_cost_info as _cost
+        return _cost(kind, crop, origin_mandi, target_mandi, quantity_qtl)
+    except Exception as e:
+        return {"error": f"Cost info unavailable: {e}"}
+
+
 def tool_get_mandi_overview(mandi: str = None) -> dict:
     """
     Every crop price at one mandi (mandi_overview.py): latest live Agmarknet rows for ALL commodities
@@ -629,7 +648,48 @@ TOOL_DEFS = [
                 "required": []
             }
         }
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_price_trend",
+            "description": (
+                "Is a crop's price going up or down at a mandi: latest recorded price and the price about a week, "
+                "a month and a year before (with change in Rs and %, direction up/down/steady), and the price on "
+                "this date last year. For 'bhaav badh raha hai ya ghat raha?', 'last week vs today', 'pichle saal'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string", "description": "Potato, Onion, Tomato or Wheat."},
+                    "mandi": {"type": "string", "description": "Mandi from config (default Amritsar)."},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_cost_info",
+            "description": (
+                "Our cost model: freight per quintal per km and per route (km from config), mandi fee %, loading "
+                "per quintal, crop spoilage % in transport. For 'Delhi tak bhada kitna', 'mandi fees kitni', "
+                "'loading kharcha', 'tamatar kitna kharab hoga', 'kaunsi gaadi' (vehicle data is not in our model)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["freight", "fee", "loading", "spoilage", "vehicle", "route"]},
+                    "crop": {"type": "string"},
+                    "origin_mandi": {"type": "string", "description": "Farmer's Punjab mandi (default Amritsar)."},
+                    "target_mandi": {"type": "string", "description": "Delhi, Chandigarh or Jaipur (optional)."},
+                    "quantity_qtl": {"type": "number"},
+                },
+                "required": ["kind"],
+            },
+        },
+    },
 ]
 
 TOOL_FN = {
@@ -641,6 +701,8 @@ TOOL_FN = {
     "get_live_sell_options": tool_get_live_sell_options,
     "get_nearby_options":  tool_get_nearby_options,
     "get_mandi_overview":  tool_get_mandi_overview,
+    "get_price_trend":     tool_get_price_trend,
+    "get_cost_info":       tool_get_cost_info,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -717,6 +779,10 @@ STRICT RULES:
 14. GENERAL MESSAGES: greetings, thanks, "what can you do" and unclear or off-topic messages get a short,
    warm answer that says what you can do (today's prices of all crops in a mandi, where to sell, profit and
    cost, sell today or wait) and suggests 2-3 example questions. Never send the same reply twice in a row.
+15. FARMER STYLE: answer first in 1-2 lines with the number, then at most 3 short lines of detail. Reply in the
+   farmer's language and script. No English jargon in Hindi/Punjabi: say "kharcha ke baad bachat" (बचत / ਬਚਤ),
+   not "net profit"; "bhada" (भाड़ा / ਭਾੜਾ), not "freight". Use get_price_trend for up/down questions and
+   get_cost_info for freight, fee, loading, spoilage and vehicle questions.
 """
 
 
@@ -811,14 +877,40 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
                                             out.get("card"), out.get("tool_results"))})
         return out
 
-    # ── Slot-filling: ask for ONE missing item (crop / quantity / origin) with tap options ──
+    ctx = {"raw_message": message, "safe_history": safe_history, "lang": lang, "data_source": data_source}
+
+    # ── Understand the message (intent + crop/quantity/mandis/time, details from the conversation) ──
+    frame = None
+    try:
+        import intent_router
+        frame = intent_router.understand(message, safe_history, lang, pending)
+    except Exception as e:  # the router is a convenience: fall back to the older flow below
+        logging.exception(f"intent_router failed: {e}")
+    if frame is not None:
+        ctx["frame"] = frame
+        if frame.get("ask"):  # ONE missing detail the intent truly needs, with tap options
+            return _ask_slot(frame, message, lang, data_source, ctx)
+        llm_q = _goes_to_llm(frame)
+        if llm_q and _llm_configured():
+            # free-form questions (never a canned menu) and the selling decisions go to the provider chain
+            # (Gemini -> Groq) with tools; details taken from the conversation are spelled out for it.
+            out = _provider_answer(_with_slots(frame, message, lang), safe_history, lang, data_source, None)
+            if out.get("provider") in ("gemini", "groq"):
+                out["intent"] = frame.get("intent")
+                out["_ctx"] = ctx
+                return out
+        try:
+            return _farmer_answer(frame, message, safe_history, lang, data_source, ctx)
+        except Exception as e:  # pragma: no cover - fall through to the older flow
+            logging.exception(f"farmer_answers failed: {e}")
+
+    # ── Older slot-filling flow (only if the router failed) ──
     flow = None
     try:
         from chat_flow import resolve
         flow = resolve(message, safe_history, lang, pending)
     except Exception as e:  # the flow is a convenience: never block an answer
         logging.exception(f"chat_flow failed: {e}")
-    ctx = {"raw_message": message, "safe_history": safe_history, "lang": lang, "data_source": data_source}
     if flow and flow.get("ask"):
         logging.info(f"[chat] provider=flow asked for {flow['ask']}")
         return {"reply": flow["reply"], "tools_used": [], "tool_results": [], "provider": "flow",
@@ -945,6 +1037,89 @@ def _provider_answer(message: str, safe_history: list, lang: str, data_source: s
 
 _GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
 
+_SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
+_LLM_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")   # Gemini mode: provider chain with tools
+
+
+def _goes_to_llm(frame: dict) -> bool:
+    """Gemini mode: free-form / chatty messages and the selling decisions go to the provider chain."""
+    intent, sub = frame.get("intent"), frame.get("sub")
+    if intent == "unclear":
+        return sub != "accuracy"
+    if intent == "out_of_scope":
+        return sub in ("joke", "politics")      # chatter; disease / loan / weather keep their exact referral
+    if intent == "smalltalk":
+        return sub in ("greeting", "help")
+    return intent in _LLM_INTENTS
+
+
+def _with_slots(frame: dict, message: str, lang: str) -> str:
+    """The message plus details the farmer gave earlier ('(10 quintal Potato, from Amritsar)')."""
+    src = frame.get("src") or {}
+    if not any(src.get(k) == "context" for k in ("crop", "quantity_qtl", "origin", "target")):
+        return message
+    try:
+        from chat_flow import _phrase
+        from chat_scope import local_name
+        phrase = _phrase(frame.get("crop"), frame.get("quantity_qtl"), frame.get("origin"), lang)
+        if frame.get("target") and src.get("target") == "context":
+            phrase = (phrase + " " if phrase else "") + "-> " + local_name(frame["target"], lang)
+        return (message + " " + phrase).strip()[:700]
+    except Exception:
+        return message
+
+
+def _ask_slot(frame: dict, message: str, lang: str, data_source: str, ctx: dict) -> dict:
+    """Ask for the ONE missing detail (crop / quantity / origin) with tap options (intent_router)."""
+    from chat_flow import _options
+    from chat_scope import local_name
+    from lang_data import t
+    ask, intent = frame["ask"], frame["intent"]
+    crop = frame.get("crop")
+    crop_name = local_name(crop, lang) if crop else ""
+    if ask == "crop":
+        q = t(lang, "ask_crop" if intent in _SELL_ASK_INTENTS else "ask_crop_any")
+    elif ask == "quantity":
+        q = t(lang, "ask_qty", crop=crop_name)
+    else:
+        q = t(lang, "ask_origin", crop=crop_name)
+    if frame.get("retry"):
+        q = t(lang, "ask_retry") + " " + q
+    prev = frame.get("previous") or {}
+    text = message if frame.get("matched") or not prev.get("intent") else (prev.get("text") or message)
+    pending = {"intent": intent, "sub": frame.get("sub"), "text": text[:500], "crop": crop,
+               "quantity_qtl": frame.get("quantity_qtl"), "origin_mandi": frame.get("origin"),
+               "target": frame.get("target"), "ask": ask}
+    logging.info(f"[chat] provider=flow intent={intent} asked for {ask}")
+    return {"reply": q, "tools_used": [], "tool_results": [], "provider": "flow", "lang": lang,
+            "data_source": data_source, "card": None, "options": _options(ask, lang), "pending": pending,
+            "followups": [], "intent": intent, "_ctx": ctx}
+
+
+def _farmer_answer(frame: dict, message: str, safe_history: list, lang: str, data_source: str, ctx: dict) -> dict:
+    """Deterministic short farmer-style answer from the tools (farmer_answers.py)."""
+    import farmer_answers
+    from chat_cards import build_card
+    a = farmer_answers.answer(frame, message, safe_history, lang)
+    rlang = a.get("lang") or lang
+    card = None
+    if a.get("card_results"):
+        try:
+            form = {"crop": frame.get("crop"), "quantity_qtl": frame.get("quantity_qtl"),
+                    "origin_mandi": frame.get("origin")} if frame.get("quantity_qtl") else None
+            card = build_card(a["card_results"], message, safe_history, rlang, data_source, form=form)
+        except Exception as e:  # a card is optional
+            logging.warning(f"card skipped: {e}")
+    logging.info(f"[chat] provider=offline (router) intent={a.get('intent')} tools={a.get('tools_used')}")
+    out = {"reply": a["reply"], "tools_used": a.get("tools_used", []), "tool_results": a.get("tool_results", []),
+           "provider": "offline", "lang": rlang, "data_source": data_source, "card": card, "options": None,
+           "pending": None, "followups": a.get("followups") or [], "intent": a.get("intent")}
+    if a.get("switch_lang"):
+        out["switch_lang"] = a["switch_lang"]
+    ctx = dict(ctx, lang=rlang, repeat_ok=bool(a.get("repeat_ok")))
+    out["_ctx"] = ctx
+    return out
+
 
 def _drop_forecast_note(reply: str, tool_results: list, lang: str) -> str:
     """Overview / MSP answers show reported prices, not forecasts: drop the 'forecast estimate' note."""
@@ -1018,8 +1193,8 @@ def too_similar(a: str, b: str) -> bool:
 def _repeat_guard(out: dict, ctx: dict) -> dict:
     history = ctx["safe_history"]
     prev = next((h["content"] for h in reversed(history) if h.get("role") == "assistant"), "")
-    if not prev or not too_similar(out.get("reply", ""), prev):
-        return out
+    if ctx.get("repeat_ok") or not prev or not too_similar(out.get("reply", ""), prev):
+        return out  # repeat_ok: the farmer asked to hear the last answer again
     lang, data_source = ctx["lang"], ctx["data_source"]
     logging.info(f"[chat] repeat guard: {out.get('provider')} reply repeats the previous one")
     if out.get("provider") not in ("gemini", "groq") and _llm_configured():
@@ -1029,6 +1204,21 @@ def _repeat_guard(out: dict, ctx: dict) -> dict:
             return alt
     import general_chat
     from lang_data import t
+    lines = [l.strip() for l in (out.get("reply") or "").splitlines() if l.strip()]
+    first = lines[0] if lines else ""
+    if first.endswith(":") and len(lines) > 1:   # a heading: the line with the numbers is the next one
+        first = first + " " + lines[1]
+    if (out.get("tools_used") or out.get("card")) and first:
+        # Same data as last time: say so in one line, then what to ask for something new.
+        reply = t(lang, "rp_same", line=first) + "\n" + t(lang, "rp_ask")
+        if not too_similar(reply, prev):
+            chips = list(out.get("followups") or [])[:3]
+            for e in general_chat.examples(lang, history):      # top up to 3 tap chips
+                if len(chips) >= 3:
+                    break
+                if all(c.get("text") != e for c in chips):
+                    chips.append({"label": e, "text": e})
+            return {**out, "reply": reply, "card": None, "followups": chips, "repeat_guard": True}
     lead = t(lang, "gen_same") if (out.get("tools_used") or out.get("card")) else None
     reply, ex = general_chat.capability_reply("help_me", lang, history, lead=lead)
     return {"reply": reply, "tools_used": [], "tool_results": [], "provider": "offline", "lang": lang,

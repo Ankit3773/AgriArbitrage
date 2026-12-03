@@ -127,7 +127,7 @@ def test_api_raises(monkeypatch):
     r = chat_engine.tool_get_live_sell_options("Onion")
     assert r["live_available"] is False
     reply = ask(QUERY, "en")["reply"]
-    assert "no live price for Onion" in reply
+    assert "No live price today" in reply
     assert "Jaipur" in reply  # predicted answer follows
 
 
@@ -171,11 +171,11 @@ def test_offline_reply_leads_with_live(live, lang, based, place, gap):
     assert out["tools_used"] == ["get_live_sell_options"]
     reply = out["reply"]
     lines = reply.splitlines()
-    assert lines[1] == based + ":"  # line 0 is the heading, then the live label
-    assert place in lines[2]
-    assert "₹4,306.38" in lines[2] and "₹43,063.80" in lines[3]
-    assert gap in reply and "-59.9%" in reply  # the gap is never hidden
-    assert reply.index(based) < reply.index(gap)
+    assert place in lines[0]                                 # answer first: the best place today
+    assert "₹4,306.38" in lines[0] and "₹43,063.80" in lines[0]
+    assert "27/11/2026" in lines[1]                          # today's real Agmarknet price and date
+    assert gap in reply and "-59.9%" in reply                # the gap is never hidden
+    assert len(lines) <= 4
 
     card = out["card"]
     assert card["type"] == "live_sell" and card["live"] is True
@@ -192,7 +192,7 @@ def test_offline_no_live_falls_back_to_prediction_card(live):
     live(NONE)
     out = ask(QUERY, "hi")
     assert out["tools_used"] == ["get_live_sell_options", "get_recommendations"]
-    assert out["reply"].startswith("आज का असली भाव (एगमार्कनेट): आज हमारी मंडियों में प्याज का कोई भाव नहीं है।")
+    assert "आज का लाइव भाव नहीं है" in out["reply"]
     assert "डेमो डेटा" in out["reply"]
     assert out["card"]["type"] == "recommendation"
 

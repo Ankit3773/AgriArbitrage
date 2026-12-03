@@ -18,19 +18,16 @@ except ImportError:  # pragma: no cover
     get_distance_km = None
 
 WHEAT_CASE = {  # (first message, follow-up, words that must be in the first reply)
+    # Short farmer-style reply: status, the best nearby mandi with the total, MSP (the card has every market).
     "en": ("100 quintal gehun Amritsar se bechna hai", "nearest mandi batao",
            ["Amritsar: no current Wheat trade (last ₹2,590 on 25 May 2026, Majitha APMC).",
-            "Markets in Amritsar district", "Majitha APMC: ₹2,590/qtl, last reported 25 May 2026",
-            "Rayya APMC", "Attari APMC", "Nearest mandis with recent Wheat prices", "🏆 Best: Delhi",
-            "for 100 quintal", "Wheat MSP (RMS 2026-27): ₹2,585/qtl", "April–June"]),
+            "Best nearby: Delhi", "for 100 quintal", "Wheat MSP (RMS 2026-27): ₹2,585/qtl", "April–June"]),
     "hi": ("अमृतसर से 100 क्विंटल गेहूं बेचना है", "नज़दीकी मंडी बताओ",
            ["अमृतसर: अभी गेहूं का कारोबार नहीं (आख़िरी भाव ₹2,590, 25 मई 2026, Majitha APMC)।",
-            "अमृतसर ज़िले की मंडियाँ", "आख़िरी बार 25 मई 2026", "सबसे अच्छा: दिल्ली", "100 क्विंटल के",
-            "गेहूं का MSP (RMS 2026-27): ₹2,585/क्विंटल", "अप्रैल–जून"]),
+            "सबसे अच्छा: दिल्ली", "100 क्विंटल के", "गेहूं का MSP (RMS 2026-27): ₹2,585/क्विंटल", "अप्रैल–जून"]),
     "pa": ("ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ 100 ਕੁਇੰਟਲ ਕਣਕ ਵੇਚਣੀ ਹੈ", "ਨੇੜੇ ਦੀ ਮੰਡੀ ਦੱਸੋ",
            ["ਅੰਮ੍ਰਿਤਸਰ: ਹਾਲੇ ਕਣਕ ਦਾ ਵਪਾਰ ਨਹੀਂ (ਆਖ਼ਰੀ ਭਾਅ ₹2,590, 25 ਮਈ 2026, Majitha APMC)।",
-            "ਅੰਮ੍ਰਿਤਸਰ ਜ਼ਿਲ੍ਹੇ ਦੀਆਂ ਮੰਡੀਆਂ", "ਸਭ ਤੋਂ ਵਧੀਆ: ਦਿੱਲੀ", "100 ਕੁਇੰਟਲ ਦੇ",
-            "ਕਣਕ ਦਾ MSP (RMS 2026-27): ₹2,585/ਕੁਇੰਟਲ", "ਅਪ੍ਰੈਲ–ਜੂਨ"]),
+            "ਸਭ ਤੋਂ ਵਧੀਆ: ਦਿੱਲੀ", "100 ਕੁਇੰਟਲ ਦੇ", "ਕਣਕ ਦਾ MSP (RMS 2026-27): ₹2,585/ਕੁਇੰਟਲ", "ਅਪ੍ਰੈਲ–ਜੂਨ"]),
 }
 
 
@@ -133,8 +130,7 @@ def test_live_state_markets_are_listed_with_distance(real_results, monkeypatch):
     monkeypatch.setattr(live_prices, "get_live_region_rows",
                         lambda crop, states: {"rows": rows, "failed_states": [], "api_ok": True})
     r = ask("Sell 100 quintal wheat from Amritsar")
-    assert "📡 Today in Punjab (Agmarknet live, 2 Dec 2026):" in r["reply"]
-    assert "- Tarantaran APMC (Tarntaran district): ₹2,450/qtl, ~25 km" in r["reply"]
+    assert "📡 Live today: Tarantaran APMC (Tarntaran) ₹2,450/qtl, ~25 km." in r["reply"]
     assert r["card"]["live"][0]["price_inr"] == "₹2,450"
 
 
@@ -145,7 +141,7 @@ def test_truly_nothing_says_so_once_and_offers_a_chip(real_results, monkeypatch,
     r1 = ask("Sell 100 quintal wheat from Amritsar")
     assert r1["tool_results"][0]["result"]["nothing"]
     line = "I could not find any Wheat price at Amritsar or at nearby mandis right now."
-    assert line in r1["reply"] and "Crops:" in r1["reply"] and "MSP" in r1["reply"]
+    assert line in r1["reply"] and "MSP" in r1["reply"]
     assert r1["followups"][0]["text"] == "Wheat price in Delhi?"   # tap button for the nearest mandi
     h = [{"role": "user", "content": "Sell 100 quintal wheat from Amritsar"},
          {"role": "assistant", "content": r1["reply"]}]
@@ -192,7 +188,12 @@ def test_gemini_does_not_repeat_the_status_line(real_results, gemini):
     gemini["gemini"] = gem
     r1, r2 = _turns("en")
     assert status in r1["reply"]
-    assert "no current Wheat trade" not in r2["reply"] and "Best: Delhi." in r2["reply"]
+    assert "no current Wheat trade" not in r2["reply"] and "Delhi" in r2["reply"]
+    # where to sell again: the LLM's reworded status line is dropped too
+    h = [{"role": "user", "content": WHEAT_CASE["en"][0]}, {"role": "assistant", "content": r1["reply"]}]
+    r3 = ask("Where should I sell it?", "en", h)
+    assert r3["provider"] == "gemini"
+    assert "no current Wheat trade" not in r3["reply"] and "Best: Delhi." in r3["reply"]
 
 
 def _gemini_says_no_data(messages, tools, lang, tool_fn):
@@ -203,8 +204,8 @@ def _gemini_says_no_data(messages, tools, lang, tool_fn):
 def test_gemini_mode_calls_nearby_tool(real_results, gemini, lang):
     gemini["gemini"] = _gemini_calls_tool
     r1, r2 = _turns(lang)
-    for r in (r1, r2):
-        assert r["provider"] == "gemini"
+    assert r1["provider"] == "gemini"          # where to sell: the LLM with the tool
+    for r in (r1, r2):                         # "nearest mandi?" is answered from the tool directly
         assert r["tools_used"] == ["get_nearby_options"]
         assert r["card"]["type"] == "nearby"
         assert "99,999" not in r["card"]["summary"]                 # card numbers from tool JSON only

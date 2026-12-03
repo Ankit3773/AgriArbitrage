@@ -1438,6 +1438,10 @@ def page_html():
       const data = await res.json();
       hideTyping();
       pendingFlow = data.pending || null;
+      // "Punjabi mein bolo": the server switched the reply language; the picker follows.
+      if (data.switch_lang && CHAT_I18N[data.switch_lang] && data.switch_lang !== chatLang) {
+        setChatLang(data.switch_lang);
+      }
       spoke = readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card,
                                   {options: data.options, followups: data.followups}));
     } catch (err) {

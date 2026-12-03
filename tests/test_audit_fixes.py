@@ -130,7 +130,7 @@ def test_tapped_quantity_survives_follow_ups():
     assert r["tools_used"] and "10 quintal" in r["reply"]
     r = ask("And in Delhi?", "en", h)
     assert r["options"] is None, r["reply"]          # no second "How much onion?" question
-    assert "For 10 quintal" in r["reply"]
+    assert "10 quintal" in r["reply"]                # the tapped quantity is still used
 
 
 def test_crop_survives_when_first_question_left_history():
@@ -176,11 +176,13 @@ def test_model_mape_is_rounded():
 
 # ── Real data: wheat has no Punjab mandi ─────────────────────────────────────
 def test_wheat_without_origin_asks_then_falls_back(real_results):  # noqa: F811
-    # No mandi named: the flow asks quantity and mandi with tap buttons, then the fallback chain answers.
+    # A bare crop is a price question: no quantity menu. Where-to-sell asks the mandi once (tap buttons),
+    # then the fallback chain answers.
     r = ask("ਕਣਕ", "pa")
-    assert r["provider"] == "flow" and r["pending"]["ask"] == "quantity"
-    r = ask("10", "pa", pending=r["pending"])
-    assert r["pending"]["ask"] == "origin"
+    assert r["provider"] != "flow" and r["options"] is None
+    assert "MSP" in r["reply"]
+    r = ask("ਕਣਕ ਕਿੱਥੇ ਵੇਚਾਂ?", "pa")
+    assert r["provider"] == "flow" and r["pending"]["ask"] == "origin"
     r = ask("ਅੰਮ੍ਰਿਤਸਰ", "pa", pending=r["pending"])
     assert r["tools_used"] == ["get_nearby_options"]
     assert "ਅੰਮ੍ਰਿਤਸਰ" in r["reply"] and "ਦਿੱਲੀ" in r["reply"]
@@ -188,5 +190,6 @@ def test_wheat_without_origin_asks_then_falls_back(real_results):  # noqa: F811
 
 def test_wheat_today_price_is_not_blocked(real_results):  # noqa: F811
     r = ask("aaj gehu ka bhav")
-    assert r["provider"] != "scope"
-    assert "get_live_price" in r["tools_used"]
+    assert r["provider"] != "scope" and r["options"] is None
+    assert "get_mandi_overview" in r["tools_used"]      # reported prices with their dates, plus MSP
+    assert "MSP" in r["reply"]

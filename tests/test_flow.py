@@ -15,13 +15,15 @@ from conftest import ask
 
 LANGS = ("en", "hi", "pa")
 
-# (lang, message with crop + origin but NO quantity, message with NO crop, message with everything)
+# (lang, earnings question with crop + origin but NO quantity, message with NO crop, message with everything)
+# Only an intent that truly needs a detail asks for it: "how much will I earn" needs the quantity,
+# "where to sell" does not (it answers per quintal).
 MSGS = {
-    "en": ("Where should I sell onion from Amritsar?", "Where should I sell my crop?",
+    "en": ("How much will I earn from onion from Amritsar?", "Where should I sell my crop?",
            "Where should I sell 10 quintal onion from Amritsar?"),
-    "hi": ("अमृतसर से प्याज कहाँ बेचूँ?", "मेरी फसल कहाँ बेचूँ?",
+    "hi": ("अमृतसर से प्याज बेचकर कितनी कमाई होगी?", "मेरी फसल कहाँ बेचूँ?",
            "अमृतसर से 10 क्विंटल प्याज कहाँ बेचूँ?"),
-    "pa": ("ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ ਪਿਆਜ਼ ਕਿੱਥੇ ਵੇਚਾਂ?", "ਮੇਰੀ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਾਂ?",
+    "pa": ("ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ ਪਿਆਜ਼ ਵੇਚ ਕੇ ਕਿੰਨੀ ਕਮਾਈ ਹੋਵੇਗੀ?", "ਮੇਰੀ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਾਂ?",
            "ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ 10 ਕੁਇੰਟਲ ਪਿਆਜ਼ ਕਿੱਥੇ ਵੇਚਾਂ?"),
 }
 SCRIPT = {"hi": ("ऀ", "ॿ"), "pa": ("਀", "੿")}
@@ -48,8 +50,8 @@ def test_missing_quantity_asks_quantity_with_buttons(lang):
     assert opts["slot"] == "quantity"
     assert [i["key"] for i in opts["items"]] == [5, 10, 25, 50]
     assert opts["other"]["label"] and opts["other"]["placeholder"]
-    assert r["pending"] == {"intent": "where_to_sell", "text": msg, "crop": "Onion", "quantity_qtl": None,
-                            "origin_mandi": "Amritsar", "ask": "quantity"}
+    assert r["pending"] == {"intent": "earnings", "sub": None, "text": msg, "crop": "Onion", "quantity_qtl": None,
+                            "origin_mandi": "Amritsar", "target": None, "ask": "quantity"}
 
     # Tap "25 quintal" -> full answer with a card for 25 quintal
     tap = opts["items"][2]["label"]
@@ -69,7 +71,7 @@ def test_typed_other_quantity_continues_flow(lang):
 
 
 @pytest.mark.parametrize("lang", LANGS)
-def test_missing_crop_asks_crop_then_quantity_then_mandi(lang):
+def test_missing_crop_asks_crop_then_mandi(lang):
     msg = MSGS[lang][1]
     r = ask(msg, lang)
     assert r["provider"] == "flow" and r["options"]["slot"] == "crop"
@@ -82,19 +84,15 @@ def test_missing_crop_asks_crop_then_quantity_then_mandi(lang):
     tap = items[3]["label"]                     # 🌾 wheat
     r = ask(tap, lang, history, pending=r["pending"])
     history = _turn(history, tap, r)
-    assert r["options"]["slot"] == "quantity" and r["pending"]["crop"] == "Wheat"
-
-    tap = r["options"]["items"][0]["label"]     # 5 quintal
-    r = ask(tap, lang, history, pending=r["pending"])
-    history = _turn(history, tap, r)
-    assert r["options"]["slot"] == "origin"
+    # where to sell needs no quantity (per-quintal answer): the next and last question is the mandi
+    assert r["options"]["slot"] == "origin" and r["pending"]["crop"] == "Wheat"
     assert [i["key"] for i in r["options"]["items"]] == ["Amritsar", "Jalandhar", "Ludhiana", "Phagwara"]
 
     tap = r["options"]["items"][2]["label"]     # 📍 Ludhiana
     r = ask(tap, lang, history, pending=r["pending"])
     assert r["provider"] == "offline" and r["pending"] is None
     card = r["card"]
-    assert (card["crop"], card["quantity_qtl"], card["origin"]) == ("Wheat", 5, "Ludhiana")
+    assert (card["crop"], card["origin"]) == ("Wheat", "Ludhiana")
     assert 2 <= len(r["followups"]) <= 3
 
 
@@ -108,14 +106,14 @@ def test_all_present_answers_directly(lang):
 
 
 def test_unclear_answer_asks_the_same_item_again():
-    r = ask("Where should I sell onion from Amritsar?")
+    r = ask("How much will I earn from onion from Amritsar?")
     r2 = ask("not sure", "en", [], pending=r["pending"])
     assert r2["options"]["slot"] == "quantity"
     assert r2["reply"].startswith("Sorry")
 
 
 def test_new_question_replaces_the_open_one():
-    r = ask("Where should I sell onion from Amritsar?")
+    r = ask("How much will I earn from onion from Amritsar?")
     r2 = ask("How accurate is this?", "en", [], pending=r["pending"])
     assert r2["tools_used"] == ["get_model_info"] and r2["pending"] is None
 
@@ -158,8 +156,9 @@ def test_followups_after_where_to_sell_parse_to_their_intents(lang):
     chips = [c["text"] for c in r["followups"]]
     assert len(chips) == 3 and all(_in_script(c, lang) for c in chips)
     history = _turn([], MSGS[lang][2], r)
-    intents = [offline_bot.parse(c, history, lang)["intent"] for c in chips]
-    assert intents == ["best_time", "cost", "live_price"]
+    import intent_router
+    intents = [intent_router.understand(c, history, lang)["intent"] for c in chips]
+    assert intents == ["sell_or_wait", "cost", "trend"]
     # each chip answers with the crop / origin / quantity from the conversation, no new questions
     for c in chips:
         r2 = ask(c, lang, history)
@@ -176,7 +175,7 @@ def test_cost_chip_gives_itemised_costs(lang):
     assert calc["sell_mandi"] == "Jaipur"     # best predicted mandi for onion from Amritsar in the fixtures
     from chat_scope import fmt_inr
     assert fmt_inr(calc["transport_cost"], 2) in r2["reply"]
-    assert [c["text"] for c in r2["followups"]][0] == r["followups"][0]["text"]  # "wait 3 days?" again
+    assert r2["followups"] and cost_chip not in [c["text"] for c in r2["followups"]]
 
 
 @pytest.mark.parametrize("intent,keys", [
@@ -244,7 +243,9 @@ def test_wait_chip_reply_shows_today_vs_wait(lang, head):
     first = MSGS[lang][2]
     r = ask(first, lang)
     r2 = ask(r["followups"][0]["text"], lang, _turn([], first, r))
-    assert head in r2["reply"] and "get_sell_timing" in r2["tools_used"]
+    assert "get_sell_timing" in r2["tools_used"] and r2["options"] is None
+    assert "₹1,716.94" in r2["reply"] and "₹1,700.42" in r2["reply"]   # today vs +3 days, from the tool
+    assert r2["card"] and r2["card"].get("timing")
 
 
 # ── Card fields for the stepper / share, and the live prices strip ──────────

@@ -82,9 +82,9 @@ def test_amritsar_overview_live_rows_first_then_last_reported(lang):
         assert price in reply
     assert TODAY[lang] in reply
     assert {"en": "25 May 2026", "hi": "25 मई 2026", "pa": "25 ਮਈ 2026"}[lang] in reply
-    assert "Majitha APMC" in reply and "Rayya APMC" in reply
     assert reply.index("₹4,020") < reply.index("Cauliflower")      # our crops before the others
-    assert "₹700–₹2,950" in reply                                   # other crop, 2 markets
+    assert "Cauliflower ₹2,950" in reply                            # other crops: highest price
+    assert len(reply.splitlines()) <= 5                             # short: the card has the markets
     res = r["tool_results"][0]["result"]
     assert [o["crop"] for o in res["our_crops"]] == ["Potato", "Onion", "Tomato", "Wheat"]
     assert res["our_crops"][3]["source"] == "last_reported"
@@ -96,8 +96,7 @@ def test_amritsar_overview_live_rows_first_then_last_reported(lang):
 
 def test_overview_without_live_rows_says_so_and_uses_history():
     r = ask("Today's prices in Ludhiana")
-    assert "No Agmarknet prices reported in Ludhiana district today yet." in r["reply"]
-    assert "last reported" in r["reply"].lower()
+    assert "(last 31 Jul 2026)" in r["reply"]                  # no trade today: each price with its date
     res = r["tool_results"][0]["result"]
     wheat = next(o for o in res["our_crops"] if o["crop"] == "Wheat")
     assert wheat["source"] == "last_reported" and wheat["date"] == "2026-07-31"
@@ -159,18 +158,23 @@ GENERAL = [("hello", "en"), ("नमस्ते", "hi"), ("ਸਤ ਸ੍ਰੀ 
 def test_general_messages_get_capabilities_and_example_chips(msg, lang):
     r = ask(msg, lang)
     no_crop_menu(r)
+    chips = [c["text"] for c in r["followups"]]
+    assert len(chips) == 3                                   # 3 example questions as chips, always
+    off_topic = msg in ("मुझे एक चुटकुला सुनाओ", "ਮੌਸਮ ਕਿਹੋ ਜਿਹਾ ਰਹੇਗਾ?")
+    if off_topic:   # an honest, specific answer (weather: IMD / KVK) instead of the capability list
+        assert t(lang, "cap_list").split("\n")[0] not in r["reply"]
+        return
     assert t(lang, "cap_try") in r["reply"]
     thanks = msg in ("thank you", "धन्यवाद", "ਧੰਨਵਾਦ ਜੀ")
     assert (t(lang, "cap_list").split("\n")[0] in r["reply"]) != thanks    # thanks: short answer
-    chips = [c["text"] for c in r["followups"]]
-    assert len(chips) == 3
     assert [l[2:] for l in r["reply"].splitlines() if l.startswith("• ")] == chips   # same order as shown
 
 
 def test_general_kinds_have_their_own_opener():
     assert "Namaste" in ask("hello")["reply"]
     assert "welcome" in ask("thanks")["reply"]
-    assert "only help with crop prices" in ask("tell me a joke")["reply"]
+    assert "jokes" in ask("tell me a joke")["reply"]
+    assert "IMD" in ask("will it rain tomorrow?")["reply"]
 
 
 @pytest.mark.parametrize("lang", ["en", "hi", "pa"])
@@ -183,10 +187,16 @@ def test_every_example_question_gets_a_real_answer(lang, i):
 
 # ── 3. The crop menu is still there for where-to-sell / profit / cost / best time ──
 @pytest.mark.parametrize("msg,lang", [("Where should I sell?", "en"), ("मुनाफा कितना होगा?", "hi"),
-                                      ("ਕਦੋਂ ਵੇਚਾਂ?", "pa"), ("kharcha kitna lagega", "en")])
+                                      ("ਕਦੋਂ ਵੇਚਾਂ?", "pa")])
 def test_crop_menu_only_for_crop_questions(msg, lang):
     r = ask(msg, lang)
     assert r["provider"] == "flow" and r["options"]["slot"] == "crop"
+
+
+def test_cost_without_crop_answers_freight_per_quintal():
+    r = ask("kharcha kitna lagega")
+    no_crop_menu(r)
+    assert "get_cost_info" in r["tools_used"] and "₹" in r["reply"]
 
 
 # ── 4. Repeat guard ──────────────────────────────────────────────────────────
@@ -227,7 +237,7 @@ def test_ten_turns_never_repeat_a_reply(lang):
         assert not chat_engine.too_similar(a["reply"], b["reply"]), (a["reply"], b["reply"])
     assert replies[1]["tools_used"] == ["get_mandi_overview"]
     assert replies[2].get("repeat_guard")                     # same question again: what else I can do
-    assert t(lang, "gen_same") in replies[2]["reply"]
+    assert t(lang, "rp_same", line="").split("{")[0][:12] in replies[2]["reply"]
     assert len(replies[2]["followups"]) == 3
     menus = sum(1 for r in replies if r["provider"] == "flow")
     assert menus <= 2                                         # never the crop menu again and again
@@ -276,11 +286,12 @@ def _gemini_overview(messages, tools, lang, tool_fn):
 
 
 @pytest.mark.parametrize("msg,lang", [OVERVIEW[0][:2], OVERVIEW[1][:2], OVERVIEW[2][:2]])
-def test_gemini_mode_overview_goes_to_the_llm_with_the_tool(gemini, msg, lang):
+def test_gemini_mode_overview_is_answered_from_the_tool(gemini, msg, lang):
+    # A known question is answered straight from get_mandi_overview, in Gemini mode too: no LLM call,
+    # every number from the tool, no forecast note.
     gemini["gemini"] = _gemini_overview
     r = ask(msg, lang)
     no_crop_menu(r)
-    assert r["provider"] == "gemini"
     assert r["tools_used"] == ["get_mandi_overview"]
     assert "4,020" in r["reply"] and r["card"]["type"] == "overview"
     assert t(lang, "disclaimer") not in r["reply"]          # reported prices are not a forecast
