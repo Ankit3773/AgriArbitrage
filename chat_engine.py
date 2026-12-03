@@ -895,10 +895,12 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
             # free-form questions (never a canned menu) and the selling decisions go to the provider chain
             # (Gemini -> Groq) with tools; details taken from the conversation are spelled out for it.
             out = _provider_answer(_with_slots(frame, message, lang), safe_history, lang, data_source, None)
-            if out.get("provider") in ("gemini", "groq"):
+            if out.get("provider") in ("gemini", "groq") and (
+                    len((out.get("reply") or "").split()) <= LLM_MAX_WORDS or frame.get("intent") not in _LLM_INTENTS):
                 out["intent"] = frame.get("intent")
                 out["_ctx"] = ctx
                 return out
+            # an over-long LLM answer to a selling question: the short answer from the same tools instead
         try:
             return _farmer_answer(frame, message, safe_history, lang, data_source, ctx)
         except Exception as e:  # pragma: no cover - fall through to the older flow
@@ -1039,6 +1041,7 @@ _GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
 
 _SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
 _LLM_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")   # Gemini mode: provider chain with tools
+LLM_MAX_WORDS = 100   # a farmer listens to the reply: longer LLM answers are replaced by the short tool answer
 
 
 def _goes_to_llm(frame: dict) -> bool:
@@ -1056,7 +1059,9 @@ def _goes_to_llm(frame: dict) -> bool:
 def _with_slots(frame: dict, message: str, lang: str) -> str:
     """The message plus details the farmer gave earlier ('(10 quintal Potato, from Amritsar)')."""
     src = frame.get("src") or {}
-    if not any(src.get(k) == "context" for k in ("crop", "quantity_qtl", "origin", "target")):
+    worded_qty = bool(frame.get("quantity_qtl")) and src.get("quantity_qtl") == "message" and not re.search(
+        r"[0-9०-९੦-੯]", message)   # "दो टन" = 20 quintal: say it in digits for the LLM
+    if not worded_qty and not any(src.get(k) == "context" for k in ("crop", "quantity_qtl", "origin", "target")):
         return message
     try:
         from chat_flow import _phrase
