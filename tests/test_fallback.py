@@ -17,6 +17,7 @@ MSG = "Where should I sell 10 quintal onion from Amritsar?"
 def providers(monkeypatch):
     """Both LLM keys 'set' (fake), SDKs 'installed'; attempts are replaced per test."""
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setattr(llm_provider, "_sdk_available", lambda module: True)
@@ -108,6 +109,7 @@ def test_timeout_falls_back(providers, monkeypatch):
 
 def test_no_keys_means_offline_only(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert llm_provider.configured_providers() == ["offline"]
@@ -149,7 +151,7 @@ def test_card_without_both_optional_csvs(results_without):
         assert card["summary"]
     # a forecast question still gets a card, focused on the mandi asked about
     r = ask("onion price in Delhi")
-    assert r["tools_used"] == ["get_price_forecast"]
+    assert "get_price_forecast" in r["tools_used"]
     assert r["card"]["focus"]["mandi"] == "Delhi"
 
 
@@ -157,7 +159,7 @@ def test_no_recommendation_csv_means_no_card_but_a_reply(results_without):
     results_without("arbitrage_recommendation_latest.csv", "table_best_time_to_sell.csv",
                     "table_multi_mandi_comparison.csv")
     r = ask(MSG)
-    assert r["card"] is None
+    assert r["card"] is None or r["card"]["type"] == "nearby"   # no recommendation card without its CSV
     assert r["reply"].strip()
     r = ask("form", form={"crop": "Onion", "quantity_qtl": 5, "origin_mandi": "Amritsar"})
     assert r["card"] is None and r["reply"].strip()

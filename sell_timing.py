@@ -69,7 +69,8 @@ def tool_get_sell_timing(crop: str, origin_mandi: str = "Amritsar") -> dict:
     def computed(price_key: str, wait_extra: int):
         """Best net profit over the sell mandis for one price column (best_time_to_sell rule)."""
         try:
-            from profit_calculator import calculate_net_profit, transit_days_for_distance
+            from profit_calculator import transit_days_for_distance
+            from crop_costs import calculate_net_profit
         except ImportError:
             return None
         best = None
@@ -131,12 +132,16 @@ def timing_lines(res: dict, lang: str, money) -> list:
             return []
         label = t(lang, "tm_demo" if res.get("data_source") == "synthetic" else "tm_model")
         out = [t(lang, "tm_head", label=label)]
+        # Net here is the gain over selling at the origin mandi: all negative = sell locally.
+        all_loss = all(float(r["net_profit_per_qtl"]) < 0 for r in res["rows"])
         for r in res["rows"]:
             when = t(lang, "tm_today") if r["days_ahead"] == 0 else t(lang, "tm_in", n=r["days_ahead"])
             v = r["net_profit_per_qtl"]
             out.append(t(lang, "tm_line", when=when, mandi=local_name(r["sell_at"], lang),
                          pword=t(lang, "profit" if v >= 0 else "loss"), amt=money(abs(v)),
-                         tag=t(lang, "tm_best_tag") if r["is_best"] else ""))
+                         tag=t(lang, "tm_best_tag") if r["is_best"] and not all_loss else ""))
+        if all_loss:
+            out.append(t(lang, "tm_all_loss", origin=local_name(res.get("origin_mandi", ""), lang)))
         return out
     except Exception as e:  # never break a reply over this section
         logging.warning(f"timing lines skipped: {e}")

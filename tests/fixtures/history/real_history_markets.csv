@@ -1,0 +1,19 @@
+crop,state,district,market,date,price,min_price,max_price,mandi
+Wheat,Punjab,Amritsar,Majitha,2025-05-20,2425.0,2425.0,2425.0,Amritsar
+Wheat,Punjab,Amritsar,Majitha APMC,2026-05-18,2590.0,2590.0,2590.0,Amritsar
+Wheat,Punjab,Amritsar,Majitha APMC,2026-05-25,2590.0,2590.0,2590.0,Amritsar
+Wheat,Punjab,Amritsar,Rayya APMC,2026-05-11,2585.0,2585.0,2585.0,Amritsar
+Wheat,Punjab,Amritsar,Attari APMC,2026-05-08,2585.0,2585.0,2585.0,Amritsar
+Wheat,Punjab,Jalandhar,Nakodar APMC,2026-05-08,2585.0,2585.0,2585.0,Jalandhar
+Wheat,Punjab,Jalandhar,Adampur APMC,2026-05-05,2585.0,2585.0,2590.0,Jalandhar
+Wheat,Punjab,Ludhiana,Jagraon APMC,2026-07-31,2590.0,2590.0,2590.0,Ludhiana
+Wheat,Punjab,Ludhiana,Sahnewal APMC,2026-05-21,2590.0,2590.0,2590.0,Ludhiana
+Wheat,NCT of Delhi,Delhi,APMC Narela,2026-11-27,3016.0,2900.0,3100.0,Delhi
+Wheat,NCT of Delhi,Delhi,Najafgarh APMC,2026-11-27,2908.0,2850.0,2950.0,Delhi
+Wheat,Rajasthan,Jaipur,Bassi APMC,2026-11-28,2845.0,2800.0,2900.0,Jaipur
+Onion,Punjab,Amritsar,Rayya APMC,2026-11-28,1500.0,1200.0,1600.0,Amritsar
+Onion,Punjab,Jalandhar,Jalandhar City APMC,2026-11-28,1600.0,1400.0,1800.0,Jalandhar
+Onion,Punjab,Ludhiana,Ludhiana APMC,2026-11-28,1550.0,1300.0,1700.0,Ludhiana
+Onion,NCT of Delhi,Delhi,APMC Azadpur,2026-11-28,1900.0,1500.0,2200.0,Delhi
+Onion,Rajasthan,Jaipur,Jaipur (F&V) APMC,2026-11-28,1800.0,1500.0,2000.0,Jaipur
+Onion,Chandigarh,Chandigarh,Chandigarh (Grain/F&V) APMC,2026-11-28,1700.0,1500.0,1900.0,Chandigarh

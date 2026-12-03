@@ -16,9 +16,33 @@ Chrome on the demo laptop** before the class demo, then tick each box.
 3. Turn the laptop volume up and make sure the right microphone is selected
    (Chrome: `chrome://settings/content/microphone`).
 4. Voice input in Chrome uses Google's online speech service, so the laptop needs internet. Read-aloud
-   with a "Google ..." voice also needs internet; the built-in macOS voices (Rishi, Lekha) work offline.
+   uses the **server voice** (Google, clear Hindi / Punjabi / Indian English via `POST /api/tts`) when
+   there is internet, and falls back to the browser's own voices (Rishi, Lekha, Google हिन्दी) when not.
+   Quick check before class: `python3 tts_server.py` should print `OK` for en, hi and pa.
 5. Open the chat with the 🌾 button. Header should show: language picker, 🔊, ✕. The input row should
    show 🎤 and ➤.
+
+## 0. Clear voice (server read-aloud)
+
+**Natural (neural) voice setup, once:** `source .venv/bin/activate && pip install edge-tts`, then
+restart the dashboard. `python3 tts_server.py` should now print `OK via edge (en-IN-NeerjaExpressiveNeural)`
+for en and `OK via edge (hi-IN-SwaraNeural)` for hi; play the three `tts_check_*.mp3` files to listen.
+Punjabi prints `via google` (the free Edge list has no Punjabi neural voice); to hear Punjabi in the natural
+Hindi voice instead, set `TTS_VOICE_PA=hi-IN-SwaraNeural` in `.env` and compare. In DevTools → Network,
+each `tts` response has an `X-TTS-Engine` header (`edge` or `google`).
+
+- [ ] Open the chat, send "Where should I sell 10 quintal potato from Amritsar?".
+- [ ] The reply is read in a **clear** Indian English voice (not the muffled Mac voice). In DevTools →
+      Network you see `tts` requests returning `audio/mpeg`.
+- [ ] Money is read as words: "₹1,163.80" is heard as "1163 rupees 80 paise", "₹1,23,456" as one
+      number ("one lakh twenty three thousand…"). The bubble text is unchanged.
+- [ ] Switch to हिन्दी and ਪੰਜਾਬੀ and ask again: both are read in a clear native voice. Punjabi is a real
+      Punjabi voice, so the "no Punjabi voice" note does **not** appear.
+- [ ] Compare with the old voice: in DevTools console run
+      `localStorage.setItem('agribot_tts_engine','browser')`, replay a reply, then
+      `localStorage.removeItem('agribot_tts_engine')` to go back.
+- [ ] Fallback: turn Wi-Fi off and replay a reply. After a short pause (at most ~7 s) the browser voice
+      reads it instead. With Wi-Fi back on, the server voice returns within 2 minutes.
 
 ## 1. English mic input
 
@@ -50,9 +74,11 @@ Chrome on the demo laptop** before the class demo, then tick each box.
 - [ ] If Chrome's Punjabi recognition hears nothing or gives the "Voice input stopped" message on this
       laptop, note it; typing in Punjabi still works and the read-aloud test below still applies.
 
-## 4. Punjabi voice fallback (no Punjabi voice installed)
+## 4. Punjabi voice fallback (no internet / server voice off)
 
-macOS and Chrome normally have **no Punjabi voice**, so this is the expected demo path.
+The server voice has real Punjabi. This fallback only happens without internet, or with
+`TTS_SERVER=0` in `.env`, or with `agribot_tts_engine = 'browser'` set as in section 0. macOS and
+Chrome normally have **no Punjabi voice** of their own.
 
 - [ ] With the picker on **ਪੰਜਾਬੀ**, send any question (typed or spoken).
 - [ ] A one-time note appears under the messages:

@@ -954,6 +954,78 @@ def page_html():
       margin-left: 3px; background: var(--green2); color: white; vertical-align: middle;
     }
     .ac-tag.asked { background: var(--accent); }
+    /* Nearby fallback card (no current data at the farmer's mandi) */
+    .ac-status { margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: #fff8e1; color: #6d4c00;
+                 border: 1px solid #ffe082; font-size: 12.5px; line-height: 1.4; }
+    .ac-nb { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .ac-nb-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 7px 10px;
+                 border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.35; }
+    .ac-nb-row:first-child { border-top: 0; }
+    .ac-nb-row.best { background: #e8f5e9; }
+    .ac-nb-row .nm { font-weight: 700; }
+    .ac-nb-row .rt { text-align: right; font-weight: 800; color: var(--green); white-space: nowrap; }
+    .ac-nb-row .sub { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }
+    .ac-sec { margin-top: 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .ac-mini { margin: 3px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.45; }
+    .ac-msp { margin-top: 10px; padding: 7px 10px; border-radius: 10px; background: #fffde7;
+              border: 1px solid #fff59d; font-size: 12px; line-height: 1.4; }
+    /* Mandi overview card (all crops at one mandi: crop, price, date, source) */
+    /* compare bars + trend line (market tools, 2026-12-03) */
+    .cb-bars { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .cb-row { font-size: 12.5px; }
+    .cb-top { display: flex; justify-content: space-between; gap: 8px; }
+    .cb-top b { color: var(--green); white-space: nowrap; }
+    .cb-row .mk { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .cb-track { height: 10px; border-radius: 5px; background: var(--border); margin-top: 3px; overflow: hidden; }
+    .cb-track > span { display: block; height: 100%; background: #9ccc65; border-radius: 5px; }
+    .cb-row.hi .cb-track > span { background: var(--green); }
+    .cb-row.last .cb-track > span { background: #ffd54f; }
+    .ac-hi-tag { font-size: 10.5px; font-weight: 700; color: #fff; background: var(--green); border-radius: 6px;
+                 padding: 1px 5px; margin-left: 4px; }
+    .ac-trend-now { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+    .ac-trend-now b { font-size: 20px; color: var(--green); }
+    .ac-arrow { font-size: 22px; font-weight: 800; }
+    .ac-arrow.up { color: #2e7d32; } .ac-arrow.down { color: #c62828; } .ac-arrow.steady { color: #757575; }
+    .ac-spark { width: 100%; height: 70px; margin-top: 6px; }
+    .ac-spark-x { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
+    /* sale card: one recommendation, amount in big text, why, local, cost breakdown (2026-12-03) */
+    .sc-head { margin-top: 6px; font-size: 13px; font-weight: 700; }
+    .sc-amt { font-size: 28px; font-weight: 800; color: var(--green); line-height: 1.15; margin-top: 2px; }
+    .sc-per { font-size: 12px; color: var(--muted); }
+    .sc-est { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 700; color: #6d4c00;
+              background: #fff8e1; border: 1px solid #ffe082; border-radius: 6px; padding: 1px 6px; }
+    .sc-why { margin-top: 8px; font-size: 12.5px; line-height: 1.45; }
+    .sc-local { margin-top: 6px; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; background: var(--bg);
+                border: 1px solid var(--border); }
+    .sc-rain { margin-top: 6px; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; background: #e3f2fd;
+               border: 1px solid #90caf9; }
+    .sc-bd { margin-top: 8px; font-size: 12.5px; }
+    .sc-bd summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+    .sc-bd table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+    .sc-bd td { padding: 3px 2px; border-top: 1px solid var(--border); }
+    .sc-bd td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .sc-bd tr.cost td:last-child { color: #c62828; }
+    .sc-bd tr.net td, .sc-bd tr.total td { font-weight: 800; }
+    .sc-bd tr.total td:last-child { color: var(--green); }
+    .sc-bd ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 11.5px; }
+    .ac-chg { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0;
+              border-bottom: 1px solid var(--border); }
+    .ac-chg .up { color: #2e7d32; font-weight: 700; } .ac-chg .down { color: #c62828; font-weight: 700; }
+    .ac-chg .steady { color: #757575; font-weight: 700; }
+    .ac-ov { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12.5px; }
+    .ac-ov th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600;
+                padding: 4px 6px; border-bottom: 1px solid var(--border); }
+    .ac-ov td { padding: 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .ac-ov td.pr { font-weight: 800; color: var(--green); white-space: nowrap; }
+    .ac-ov td .mk { display: block; color: var(--muted); font-size: 11px; }
+    .ac-ov tr.last td.pr { color: #8d6e00; }
+    .ac-ov tr.msp td { background: #fffde7; }
+    .ac-src { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 6px; padding: 1px 5px;
+              background: #e8f5e9; color: var(--green); white-space: nowrap; }
+    .ac-src.last { background: #fff8e1; color: #8d6e00; }
+    .ac-src.msp { background: #fff59d; color: #5d4600; }
+    .ac-ov-hi { margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: #e8f5e9;
+                font-size: 12.5px; font-weight: 700; }
     .ac-suno {
       margin-top: 10px; width: 100%; min-height: 44px; border-radius: 12px; cursor: pointer;
       background: var(--bg); border: 2px solid var(--green2); color: var(--green);
@@ -1152,13 +1224,14 @@ def page_html():
     replay_title: 'Read this reply aloud', stop_speaking_title: 'Stop reading',
     pa_voice_note: 'ℹ️ No Punjabi voice on this device, so Punjabi replies are read with a Hindi voice.',
     tts_replace: [['/qtl', ' per quintal'], ['qtl', 'quintal']],
+    tts_rupee: 'rupees', tts_paise: 'paise', tts_minus: 'minus',
     card: {for_qty: '{q} quintal', from: 'from {origin}', best_mandi: 'Best mandi',
            net_per_qtl: 'Net profit / quintal', net_loss_per_qtl: 'Net loss / quintal',
            total: 'Total for {q} quintal', total_loss: 'Total loss for {q} quintal',
            sell_price: 'Expected price', distance: 'Distance', days: 'Days', best_day: 'Best day to sell',
            compare: 'Top 3 mandis (net profit / quintal)', local: 'Price in {mandi} now',
            local_fc: 'forecast {amt}', your_pick: 'You asked about {mandi}', badge_demo: 'Demo data',
-           badge_real: 'Live Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
+           badge_real: 'Real Agmarknet data', suno: '🔊 Suno', suno_title: 'Hear a short summary',
            km: 'km', per_q: '/qtl', badge_live: 'Live Agmarknet · {date}', live_price: "Today's price",
            range: 'range', no_price: 'No price today', not_reached: 'Agmarknet did not respond', prediction: 'Prediction (demo data)',
            prediction_real: 'Prediction (model)', net_today: 'You get / quintal',
@@ -1407,6 +1480,10 @@ def page_html():
       const data = await res.json();
       hideTyping();
       pendingFlow = data.pending || null;
+      // "Punjabi mein bolo": the server switched the reply language; the picker follows.
+      if (data.switch_lang && CHAT_I18N[data.switch_lang] && data.switch_lang !== chatLang) {
+        setChatLang(data.switch_lang);
+      }
       spoke = readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card,
                                   {options: data.options, followups: data.followups}));
     } catch (err) {
@@ -1473,7 +1550,275 @@ def page_html():
     return {v: v, s: fmtINR(v)};
   }
 
+  // Nearby fallback card: every text and number is a ready string from the server (nearest_mandi.py).
+  function renderNearbyCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    let title = (CROP_ICON[card.crop] || '🌱') + ' ' + card.crop_label;
+    if (card.qty_label) title += ' · ' + card.qty_label;
+    head.appendChild(el('div', 'ac-title', title + ' · ' + fill(CL('from'), {origin: card.origin_label})));
+    if (card.data_source === 'real') head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    if (card.status) box.appendChild(el('div', 'ac-status', '⚠️ ' + card.status));
+    const b = card.best;
+    if (b) {
+      const best = el('div', 'ac-best');
+      best.appendChild(el('div', 'ac-k', card.best_title));
+      best.appendChild(el('div', 'ac-mandi', '🏆 ' + b.label));
+      const nums = el('div', 'ac-nums');
+      const n1 = el('div');
+      n1.appendChild(el('div', 'ac-v', b.net_inr));
+      n1.appendChild(el('div', 'ac-l', card.get_label));
+      nums.appendChild(n1);
+      if (b.total_inr && card.total_label) {
+        const n2 = el('div');
+        n2.appendChild(el('div', 'ac-v', b.total_inr));
+        n2.appendChild(el('div', 'ac-l', card.total_label));
+        nums.appendChild(n2);
+      }
+      best.appendChild(nums);
+      best.appendChild(el('div', 'ac-facts', '📍 ' + b.km_label + ' · ' + b.price_inr + ' · ' + b.src_label));
+      box.appendChild(best);
+    }
+    if ((card.rows || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.rows_title));
+      const tbl = el('div', 'ac-nb');
+      card.rows.forEach((r, i) => {
+        const row = el('div', 'ac-nb-row' + (r.is_best ? ' best' : ''));
+        row.appendChild(el('div', 'nm', (i + 1) + '. ' + r.label + (r.is_best ? ' 🏆' : '')));
+        row.appendChild(el('div', 'rt', r.net_inr));
+        row.appendChild(el('div', 'sub', r.km_label + ' · ' + r.price_inr + ' · ' + r.src_label
+                                         + (r.total_inr && card.total_label ? ' · ' + r.total_inr + ' ' + card.total_label : '')));
+        tbl.appendChild(row);
+      });
+      box.appendChild(tbl);
+    }
+    if ((card.district || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.district_title));
+      const ul = el('ul', 'ac-mini');
+      card.district.forEach(d => ul.appendChild(el('li', null, d.label + ': ' + d.price_inr + ' · ' + d.when)));
+      box.appendChild(ul);
+    }
+    box.appendChild(el('div', 'ac-sec', card.live_title));
+    if ((card.live || []).length) {
+      const ul = el('ul', 'ac-mini');
+      card.live.forEach(o => ul.appendChild(el('li', null, o.label + ': ' + o.price_inr + (o.km_label ? ' · ' + o.km_label : ''))));
+      box.appendChild(ul);
+    }
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if (card.note) box.appendChild(el('div', 'ac-facts', card.note));
+    if (card.summary) {
+      const sb = el('button', 'ac-suno', CL('suno'));
+      sb.type = 'button';
+      sb.title = CL('suno_title');
+      sb.onclick = () => {
+        if (speakingBtn === sb) { stopSpeaking(); return; }
+        speakText(card.summary, card.lang || chatLang, sb);
+      };
+      box.appendChild(sb);
+    }
+    return box;
+  }
+
+  // Mandi overview card: crop | price | date | source. Every text and number is a ready string from the server.
+  function renderOverviewCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📋 ' + card.title + ' · ' + card.place));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    if (card.live_note) box.appendChild(el('div', 'ac-status', card.live_note));
+    const table = (rows, withSrc) => {
+      const tbl = el('table', 'ac-ov');
+      const thead = el('tr');
+      (card.cols || []).forEach((c, i) => { if (withSrc || i < 3) thead.appendChild(el('th', null, c)); });
+      tbl.appendChild(thead);
+      rows.forEach(r => {
+        const tr = el('tr', r.src === 'last' ? 'last' : (r.src === 'msp' ? 'msp' : null));
+        const c1 = el('td', null, (r.icon ? r.icon + ' ' : '') + r.label);
+        if (r.market && r.src !== 'msp') c1.appendChild(el('span', 'mk', r.market));
+        tr.appendChild(c1);
+        tr.appendChild(el('td', 'pr', r.price_inr));
+        tr.appendChild(el('td', null, r.date_label));
+        if (withSrc) {
+          const c4 = el('td');
+          if (r.src_label) c4.appendChild(el('span', 'ac-src ' + (r.src || ''), r.src_label));
+          tr.appendChild(c4);
+        }
+        tbl.appendChild(tr);
+      });
+      return tbl;
+    };
+    box.appendChild(table(card.rows || [], true));
+    if (card.highest) box.appendChild(el('div', 'ac-ov-hi', card.highest));
+    if ((card.others || []).length) {
+      box.appendChild(el('div', 'ac-sec', card.others_title));
+      box.appendChild(table(card.others, false));
+      if (card.others_more > 0) box.appendChild(el('div', 'ac-facts', '+' + card.others_more));
+    }
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    if (card.summary) {
+      const sb = el('button', 'ac-suno', CL('suno'));
+      sb.type = 'button';
+      sb.title = CL('suno_title');
+      sb.onclick = () => {
+        if (speakingBtn === sb) { stopSpeaking(); return; }
+        speakText(card.summary, card.lang || chatLang, sb);
+      };
+      box.appendChild(sb);
+    }
+    return box;
+  }
+
+  function suno(box, card) {
+    if (!card.summary) return;
+    const sb = el('button', 'ac-suno', CL('suno'));
+    sb.type = 'button';
+    sb.title = CL('suno_title');
+    sb.onclick = () => {
+      if (speakingBtn === sb) { stopSpeaking(); return; }
+      speakText(card.summary, card.lang || chatLang, sb);
+    };
+    box.appendChild(sb);
+  }
+
+  // Compare card: one bar per mandi (price, market, date, source, km); the highest is marked.
+  function renderCompareCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📊 ' + card.title));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    const bars = el('div', 'cb-bars');
+    const max = Number(card.max) || 1;
+    (card.rows || []).forEach(r => {
+      const row = el('div', 'cb-row' + (r.highest ? ' hi' : '') + (r.src === 'last' ? ' last' : ''));
+      const top = el('div', 'cb-top');
+      const left = el('span', null, r.mandi_label);
+      if (r.highest) left.appendChild(el('span', 'ac-hi-tag', card.high_label));
+      top.appendChild(left);
+      top.appendChild(el('b', null, r.price_inr));
+      row.appendChild(top);
+      const bar = el('div', 'cb-track');
+      const fillEl = el('span');
+      fillEl.style.width = Math.max(4, Math.round(100 * Number(r.price) / max)) + '%';
+      bar.appendChild(fillEl);
+      row.appendChild(bar);
+      const meta = [r.market, r.date_label, r.km_label].filter(Boolean).join(' · ');
+      const mk = el('div', 'mk', meta + ' ');
+      mk.appendChild(el('span', 'ac-src ' + (r.src || ''), r.src_label));
+      row.appendChild(mk);
+      bars.appendChild(row);
+    });
+    box.appendChild(bars);
+    if (card.note) box.appendChild(el('div', 'ac-facts', card.note));
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
+  // Trend card: recorded daily prices as a line, the latest price with an arrow, and the changes.
+  function renderTrendCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📈 ' + card.title));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    const now = el('div', 'ac-trend-now');
+    now.appendChild(el('b', null, card.latest_inr));
+    now.appendChild(el('span', 'ac-arrow ' + (card.direction || 'steady'), card.arrow || ''));
+    now.appendChild(el('span', 'mk', card.latest_date));
+    box.appendChild(now);
+    const pts = (card.points || []).map(p => Number(p[1]));
+    if (pts.length > 1) {
+      const W = 300, H = 70, pad = 4;
+      const lo = Math.min(...pts), hi = Math.max(...pts), span = (hi - lo) || 1;
+      const xy = pts.map((v, i) => [pad + i * (W - 2 * pad) / (pts.length - 1), H - pad - (v - lo) * (H - 2 * pad) / span]);
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', 'ac-spark');
+      const line = document.createElementNS(ns, 'polyline');
+      line.setAttribute('points', xy.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '));
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', card.direction === 'down' ? '#c62828' : (card.direction === 'up' ? '#2e7d32' : '#757575'));
+      line.setAttribute('stroke-width', '2');
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.appendChild(line);
+      const dot = document.createElementNS(ns, 'circle');
+      const last = xy[xy.length - 1];
+      dot.setAttribute('cx', last[0]); dot.setAttribute('cy', last[1]); dot.setAttribute('r', '3');
+      dot.setAttribute('fill', line.getAttribute('stroke'));
+      svg.appendChild(dot);
+      box.appendChild(svg);
+      const xl = el('div', 'ac-spark-x');
+      xl.appendChild(el('span', null, card.first_label));
+      xl.appendChild(el('span', null, card.last_label));
+      box.appendChild(xl);
+    }
+    (card.changes || []).forEach(c => {
+      const row = el('div', 'ac-chg');
+      row.appendChild(el('span', null, c.label + ' (' + c.was + ')'));
+      row.appendChild(el('span', c.dir, c.arrow + ' ' + c.value));
+      box.appendChild(row);
+    });
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
+  // Sale card: ONE recommendation with the amount in big text, a why line, the local option, and an
+  // expandable cost breakdown (every number comes from sell_advisor / cost_model in the card JSON).
+  function renderSaleCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', card.title));
+    const real = card.data_source === 'real';
+    if (real) head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    else if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
+    box.appendChild(head);
+    box.appendChild(el('div', 'sc-head', card.headline));
+    box.appendChild(el('div', 'sc-amt', card.amount_inr));
+    box.appendChild(el('div', 'sc-per', card.per_qtl));
+    if (card.estimate) box.appendChild(el('div', 'sc-est', card.estimate));
+    if (card.why) box.appendChild(el('div', 'sc-why', card.why));
+    if (card.local) box.appendChild(el('div', 'sc-local', card.local));
+    if (card.weather) box.appendChild(el('div', 'sc-rain', card.weather));
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if ((card.breakdown || []).length) {
+      const det = document.createElement('details');
+      det.className = 'sc-bd';
+      det.appendChild(el('summary', null, card.breakdown_title));
+      const tb = document.createElement('table');
+      card.breakdown.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.className = r.kind || '';
+        tr.appendChild(el('td', null, r.label));
+        tr.appendChild(el('td', null, r.value));
+        tb.appendChild(tr);
+      });
+      det.appendChild(tb);
+      if ((card.assumptions || []).length) {
+        det.appendChild(el('div', 'ac-sec', card.assume_title));
+        const ul = document.createElement('ul');
+        card.assumptions.forEach(a => ul.appendChild(el('li', null, a)));
+        det.appendChild(ul);
+      }
+      box.appendChild(det);
+    }
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
   function renderCard(card) {
+    if (card && card.type === 'sale') return renderSaleCard(card);
+    if (card && card.type === 'nearby') return renderNearbyCard(card);
+    if (card && card.type === 'compare') return renderCompareCard(card);
+    if (card && card.type === 'trend') return renderTrendCard(card);
+    if (card && card.type === 'overview') return renderOverviewCard(card);
     const box = el('div', 'agri-card');
     if (card._q0 === undefined) card._q0 = card.quantity_qtl || null;
     const updaters = [];                      // re-run when the farmer changes the quantity
@@ -1518,7 +1863,32 @@ def page_html():
     qrow.appendChild(minus); qrow.appendChild(qin); qrow.appendChild(plus);
     box.appendChild(qrow);
 
-    // Best mandi (highlighted)
+    // Every trip loses money after costs: lead with "sell locally" (numbers from the card JSON)
+    const sl = card.sell_local;
+    if (sl) {
+      const lb = el('div', 'ac-best');
+      lb.appendChild(el('div', 'ac-k', CL('sell_local')));
+      lb.appendChild(el('div', 'ac-mandi', '🏪 ' + sl.label));
+      const lnums = el('div', 'ac-nums');
+      const l1 = el('div');
+      l1.appendChild(el('div', 'ac-v', sl.price_inr));
+      l1.appendChild(el('div', 'ac-l', CL('local_price_lbl')));
+      lnums.appendChild(l1);
+      const l2 = el('div'), l2v = el('div', 'ac-v'), l2l = el('div', 'ac-l');
+      l2.appendChild(l2v); l2.appendChild(l2l); lnums.appendChild(l2);
+      updaters.push(q => {
+        const tot = totalFor(sl, q, card);
+        l2.style.display = tot ? '' : 'none';
+        if (!tot) return;
+        l2v.textContent = tot.s;
+        l2l.textContent = fill(CL('local_value'), {q: qtyText(q)});
+      });
+      lb.appendChild(lnums);
+      lb.appendChild(el('div', 'ac-facts', fill(CL('trip_less'), {mandi: card.best.label, amt: unsign(card.best.net_profit_per_qtl_inr)})));
+      box.appendChild(lb);
+    }
+
+    // Best mandi (highlighted); hidden when the card leads with "sell locally"
     const b = card.best;
     const loss = Number(b.net_profit_per_qtl) < 0;
     const best = el('div', 'ac-best' + (loss ? ' loss' : ''));
@@ -1548,7 +1918,7 @@ def page_html():
         CL('sell_price') + ' ' + b.forecast_price_inr + CL('per_q') + ' · ' +
         b.distance_km + ' ' + CL('km') + ' · ' + b.days_held + ' ' + CL('days')));
     }
-    box.appendChild(best);
+    if (!sl) box.appendChild(best);
 
     // Live card: mandis with no Agmarknet price today, the model's prediction, the gap note
     if (card.live && card.no_price_today && card.no_price_today.length) {
@@ -1567,7 +1937,8 @@ def page_html():
       const pr = card.predicted;
       const r = el('div', 'ac-row');
       r.appendChild(el('b', null, '🔮 ' + CL(pr.synthetic ? 'prediction' : 'prediction_real') + ': '));
-      r.appendChild(document.createTextNode(pr.mandi_label + ' · ' + pr.forecast_price_inr + CL('per_q')));
+      r.appendChild(document.createTextNode(pr.sell_local ? fill(CL('sell_local'), {})
+                                                         : pr.mandi_label + ' · ' + pr.forecast_price_inr + CL('per_q')));
       box.appendChild(r);
     }
     if (card.live && card.gap_note) box.appendChild(el('div', 'ac-row gap', card.gap_note));
@@ -1598,9 +1969,9 @@ def page_html():
       sec.appendChild(tt);
       tm.rows.forEach(r => {
         const neg = Number(r.net_profit_per_qtl) < 0;
-        const row = el('div', 'ac-trow' + (r.is_best ? ' best' : ''));
+        const row = el('div', 'ac-trow' + (r.is_best && !tm.all_loss ? ' best' : ''));
         const when = r.days_ahead === 0 ? CL('timing_today') : fill(CL('timing_in'), {n: r.days_ahead});
-        const w = el('div', 'w', when + (r.is_best ? ' ★ ' + CL('timing_best') : ''));
+        const w = el('div', 'w', when + (r.is_best && !tm.all_loss ? ' ★ ' + CL('timing_best') : ''));
         row.appendChild(w);
         row.appendChild(el('div', 'v' + (neg ? ' neg' : ''), r.net_profit_per_qtl_inr + CL('per_q')));
         row.appendChild(el('div', 's', r.label + (r.date ? ' · ' + r.date : '')));
@@ -1612,6 +1983,7 @@ def page_html():
         });
         sec.appendChild(row);
       });
+      if (tm.all_loss && tm.all_loss_note) sec.appendChild(el('div', 'ac-row', tm.all_loss_note));
       box.appendChild(sec);
     }
 
@@ -1639,13 +2011,13 @@ def page_html():
     const rows = card.comparison || [];
     if (rows.length > 1) {
       const cmp = el('div', 'ac-compare');
-      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL(card.live ? 'compare_live' : 'compare')));
+      cmp.appendChild(el('div', 'ac-ct', '📊 ' + CL(card.live ? 'compare_live' : (sl ? 'compare_local' : 'compare'))));
       const maxAbs = Math.max(...rows.map(r => Math.abs(Number(r.net_profit_per_qtl)) || 0), 1);
       rows.forEach(r => {
         const neg = Number(r.net_profit_per_qtl) < 0;
         const line = el('div', 'ac-bar-row');
         const name = el('div', 'ac-bar-name', r.label);
-        if (r.is_best) name.appendChild(el('span', 'ac-tag', '★'));
+        if (r.is_best && !sl) name.appendChild(el('span', 'ac-tag', '★'));
         if (r.is_focus) name.appendChild(el('span', 'ac-tag asked', '?'));
         name.title = r.label;
         line.appendChild(name);
@@ -1706,10 +2078,18 @@ def page_html():
     const lines = [fill(CL('share_head'), {crop: (CROP_ICON[card.crop] || '') + ' ' + card.crop_label})];
     lines.push(q ? fill(CL('share_qty'), {q: qtyText(q), origin: card.origin_label})
                  : fill(CL('share_from'), {origin: card.origin_label}));
-    lines.push(fill(CL('share_best'), {mandi: b.label}));
-    if (card.live) lines.push(fill(CL('share_get'), {amt: b.net_profit_per_qtl_inr}));
-    else lines.push(fill(CL(neg ? 'share_loss' : 'share_net'), {amt: unsign(b.net_profit_per_qtl_inr)}));
-    const tot = totalFor(b, q, card);
+    const sl = card.sell_local;
+    if (sl) {
+      lines.push(fill(CL('share_local'), {origin: sl.label, amt: sl.price_inr}));
+      const lt = totalFor(sl, q, card);
+      if (lt) lines.push(fill(CL('share_local_total'), {q: qtyText(q), amt: lt.s}));
+      lines.push(fill(CL('trip_less'), {mandi: b.label, amt: unsign(b.net_profit_per_qtl_inr)}));
+    } else {
+      lines.push(fill(CL('share_best'), {mandi: b.label}));
+      if (card.live) lines.push(fill(CL('share_get'), {amt: b.net_profit_per_qtl_inr}));
+      else lines.push(fill(CL(neg ? 'share_loss' : 'share_net'), {amt: unsign(b.net_profit_per_qtl_inr)}));
+    }
+    const tot = sl ? null : totalFor(b, q, card);
     if (tot) {
       lines.push(card.live ? fill(CL('share_get_total'), {q: qtyText(q), amt: tot.s})
                            : fill(CL(tot.v < 0 ? 'share_total_loss' : 'share_total'), {q: qtyText(q), amt: unsign(tot.s)}));
@@ -1973,7 +2353,7 @@ def page_html():
     try { ttsVoices = window.speechSynthesis.getVoices() || []; } catch (e) { ttsVoices = []; }
   }
 
-  // Best voice for a BCP-47 code: exact (hi-IN) > same language (hi-*), Google voices preferred.
+  // Best voice for a BCP-47 code: language match first, then Google / enhanced / online voices.
   function findVoice(code) {
     if (!ttsVoices.length) loadVoices();
     const want = code.toLowerCase(), base = want.split('-')[0];
@@ -1982,7 +2362,13 @@ def page_html():
       const l = String(v.lang || '').replace('_', '-').toLowerCase();
       let sc = (l === want) ? 4 : (l.split('-')[0] === base ? 2 : 0);
       if (!sc) return;
-      if (/google/i.test(v.name || '')) sc += 1;
+      const name = v.name || '';
+      // Neural "Natural" voices (Microsoft Edge browser) sound most human; Chrome's online
+      // "Google ..." voices are next; both beat the small built-in Mac voices.
+      if (/natural|neural/i.test(name)) sc += 4;
+      else if (/google/i.test(name)) sc += 3;
+      else if (/enhanced|premium|online/i.test(name)) sc += 2;
+      if (v.localService === false) sc += 1;
       if (sc > bestScore) { best = v; bestScore = sc; }
     });
     return best;
@@ -2020,8 +2406,17 @@ def page_html():
     return out.replace(/\u0938\u093C/g, '\u0936');   // s + nukta -> sha
   }
 
-  // Strip markdown, links and emoji; expand unit abbreviations. Never touches digits.
-  function cleanForSpeech(text) {
+  // Text in the reply's own language (not the picker's), for spoken words like "rupees".
+  function LL(lang, key) {
+    const t = CHAT_I18N[lang] || {};
+    return (t[key] !== undefined) ? t[key] : L(key);
+  }
+
+  // Make a reply easy to hear: strip markdown, links and emoji; say money as words
+  // ("₹1,23,456.50" -> "123456 rupees 50 paise", same value); drop digit-grouping commas;
+  // brackets become pauses; expand unit abbreviations. No number is ever changed.
+  function cleanForSpeech(text, lang) {
+    const lg = lang || chatLang;
     let t = String(text || '');
     t = t.replace(/https?:\/\/\S+/g, ' ');
     t = t.replace(/\*\*|__|`+/g, '');
@@ -2030,8 +2425,20 @@ def page_html():
     t = t.replace(/[*_~|>#]/g, ' ');
     if (EMOJI_RE) t = t.replace(EMOJI_RE, '');
     t = t.replace(/[\uFE0F\u200D\u20E3]/g, '');
+    t = t.replace(/(^|[\s(:=])[-\u2212](?=\s?(?:\u20B9|Rs))/g, '$1' + LL(lg, 'tts_minus') + ' ');
+    t = t.replace(/(?:\u20B9|\bRs\.?)\s?(\d[\d,]*)(?:\.(\d{1,2}))?/g, (m, whole, dec) => {
+      let s = whole.replace(/,/g, '') + ' ' + LL(lg, 'tts_rupee');
+      if (dec) {
+        const paise = parseInt((dec + '0').slice(0, 2), 10);
+        if (paise) s += ' ' + paise + ' ' + LL(lg, 'tts_paise');
+      }
+      return s;
+    });
+    t = t.replace(/(\d),(?=\d{2,3}\b)/g, '$1');
+    t = t.replace(/[()[\]{}]/g, ', ');
     (L('tts_replace') || []).forEach(pair => { t = t.split(pair[0]).join(pair[1]); });
-    return t.replace(/[ \t]+/g, ' ');
+    t = t.replace(/[ \t]+/g, ' ').replace(/ ,/g, ',').replace(/,(\s*,)+/g, ',').replace(/,\s*([.!?:;\u0964])/g, '$1').replace(/^[\s,]+|[\s,]+$/g, '');
+    return t;
   }
 
   // Sentence-sized chunks (Chrome cuts off long utterances). A full stop only ends a
@@ -2056,7 +2463,7 @@ def page_html():
       const ch = t[i];
       if (ch === '\n') { push(cur); cur = ''; continue; }
       cur += ch;
-      if ('.!?।॥'.indexOf(ch) >= 0 && (i + 1 >= t.length || /\s/.test(t[i + 1]))) { push(cur); cur = ''; }
+      if ('.!?\u0964\u0965'.indexOf(ch) >= 0 && (i + 1 >= t.length || /\s/.test(t[i + 1]))) { push(cur); cur = ''; }
     }
     push(cur);
     return out;
@@ -2073,42 +2480,119 @@ def page_html():
   function stopSpeaking() {
     hfListenAfterSpeak = false;
     speakGen++;
+    if (currentAudio) {
+      try { currentAudio.pause(); currentAudio.removeAttribute('src'); } catch (e) { /* ignore */ }
+      currentAudio = null;
+    }
+    speakQueue.forEach(it => {
+      try { if (it.ctl) it.ctl.abort(); } catch (e) { /* ignore */ }
+      if (it.url) { try { URL.revokeObjectURL(it.url); } catch (e) { /* ignore */ } }
+    });
     speakQueue = [];
     currentUtt = null;
     resetSpeakingBtn();
     if (TTS_OK) { try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
   }
 
+  // ── Server voice (POST /api/tts, tts_server.py): clear Hindi / Punjabi / Indian English.
+  // Used first; on any failure the browser's own speechSynthesis voice takes over.
+  // localStorage agribot_tts_engine = 'browser' forces the browser voice (for comparison).
+  const TTS_ENGINE_KEY = 'agribot_tts_engine';
+  let serverTtsDownUntil = 0, currentAudio = null;
+  function serverTtsOk() {
+    try { if (localStorage.getItem(TTS_ENGINE_KEY) === 'browser') return false; } catch (e) { /* ignore */ }
+    return Date.now() > serverTtsDownUntil && typeof fetch === 'function' && typeof Audio === 'function';
+  }
+  function serverTtsFailed() { serverTtsDownUntil = Date.now() + 120000; }   // retry after 2 min
+  function fetchTts(item, lang) {
+    if (item.p) return item.p;
+    const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    item.ctl = ctl;
+    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 7000);
+    item.p = fetch('/api/tts', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: item.text, lang: lang}), signal: ctl ? ctl.signal : undefined
+    }).then(r => {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('tts ' + r.status);
+      return r.blob();
+    }).then(b => {
+      item.url = URL.createObjectURL(b);
+      return item.url;
+    }, err => { clearTimeout(timer); throw err; });
+    item.p.catch(() => { /* handled where it is played */ });
+    return item.p;
+  }
+
   function speakText(text, lang, btn) {
-    if (!TTS_OK) return false;
+    const useServer = serverTtsOk();
+    if (!TTS_OK && !useServer) return false;
     stopSpeaking();
-    const info = voiceFor(lang || chatLang);
-    let t = cleanForSpeech(text);
-    if (info.translit) t = gurmukhiToDevanagari(t);
-    const chunks = splitChunks(t);
+    lang = lang || chatLang;
+    const chunks = splitChunks(cleanForSpeech(text, lang));
     if (!chunks.length) return false;
+    const gen = speakGen;
+    if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
+    speakQueue = chunks.map(c => ({text: c}));
+    const ctx = {lang: lang, server: useServer, info: TTS_OK ? voiceFor(lang) : null};
+    if (useServer) {                              // start downloading the first two chunks now
+      fetchTts(speakQueue[0], lang);
+      if (speakQueue[1]) fetchTts(speakQueue[1], lang);
+    }
+    // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
+    setTimeout(() => speakNext(gen, ctx), useServer ? 0 : 80);
+    return true;
+  }
+
+  function speakNext(gen, ctx) {
+    if (gen !== speakGen) return;                 // cancelled meanwhile
+    const item = speakQueue.shift();
+    if (item === undefined) { currentUtt = null; resetSpeakingBtn(); onSpeechDone(); return; }
+    const next = () => speakNext(gen, ctx);
+    if (ctx.server && serverTtsOk()) {
+      if (speakQueue[0]) fetchTts(speakQueue[0], ctx.lang);   // prefetch the next chunk
+      fetchTts(item, ctx.lang).then(url => {
+        if (gen !== speakGen) return;
+        const a = new Audio(url);
+        currentAudio = a;
+        let done = false;
+        const finish = (ok) => {
+          if (done) return; done = true;
+          try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+          if (currentAudio === a) currentAudio = null;
+          if (gen !== speakGen) return;
+          if (ok) next(); else speakBrowserChunk(item.text, gen, ctx, next);
+        };
+        a.onended = () => finish(true);
+        a.onerror = () => { serverTtsFailed(); ctx.server = false; finish(false); };
+        const pr = a.play();
+        // Autoplay blocked (no tap yet): use the browser voice for this chunk.
+        if (pr && pr.catch) pr.catch(() => finish(false));
+      }).catch(() => {
+        if (gen !== speakGen) return;
+        serverTtsFailed(); ctx.server = false;
+        speakBrowserChunk(item.text, gen, ctx, next);
+      });
+      return;
+    }
+    speakBrowserChunk(item.text, gen, ctx, next);
+  }
+
+  function speakBrowserChunk(text, gen, ctx, next) {
+    if (gen !== speakGen) return;
+    if (!TTS_OK) { next(); return; }
+    const info = ctx.info || (ctx.info = voiceFor(ctx.lang));
     if (info.fallback && !paNoteShown) {
       paNoteShown = true;
       showVoiceStatus(L('pa_voice_note'), '', 9000);
     }
-    const gen = speakGen;
-    if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
-    speakQueue = chunks;
-    // Chrome can drop an utterance queued right after cancel(), so start on a later tick.
-    setTimeout(() => speakNext(gen, info), 80);
-    return true;
-  }
-
-  function speakNext(gen, info) {
-    if (gen !== speakGen) return;                 // cancelled meanwhile
-    const chunk = speakQueue.shift();
-    if (chunk === undefined) { currentUtt = null; resetSpeakingBtn(); onSpeechDone(); return; }
-    const u = new SpeechSynthesisUtterance(chunk);
+    const u = new SpeechSynthesisUtterance(info.translit ? gurmukhiToDevanagari(text) : text);
     u.lang = info.lang;
     if (info.voice) u.voice = info.voice;
-    u.rate = 0.95;
-    u.onend = () => speakNext(gen, info);
-    u.onerror = () => speakNext(gen, info);       // skip a failed chunk; cancel() bumps gen
+    u.rate = info.lang.indexOf('en') === 0 ? 0.95 : 0.9;   // a little slower for Hindi/Punjabi
+    u.pitch = 1;
+    u.onend = next;
+    u.onerror = next;                             // skip a failed chunk; cancel() bumps gen
     currentUtt = u;                               // keep a reference so Chrome fires onend
     try {
       if (window.speechSynthesis.paused) window.speechSynthesis.resume();
@@ -2118,7 +2602,7 @@ def page_html():
 
   // Auto read-aloud of a new bot message (only when the 🔊 toggle is on).
   function readAloud(wrap) {
-    if (!ttsOn || !TTS_OK || !wrap || !chatOpen) return false;
+    if (!ttsOn || (!TTS_OK && !serverTtsOk()) || !wrap || !chatOpen) return false;
     return speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
   }
 
@@ -2187,7 +2671,7 @@ def page_html():
 
   function initVoice() {
     if (SR) { document.getElementById('chat-mic').style.display = ''; document.getElementById('chat-hf').style.display = ''; }
-    if (!TTS_OK) document.getElementById('chat-panel').classList.add('no-tts');
+    if (!TTS_OK && typeof Audio !== 'function') document.getElementById('chat-panel').classList.add('no-tts');
     if (TTS_OK) {
       loadVoices();
       try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) { /* ignore */ }
@@ -2285,6 +2769,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     js += "window.AGRIBOT_SCOPE = " + json.dumps(scope, ensure_ascii=False) + ";\n"
                 except Exception as e:
                     logging.error(f"/chat_i18n.js scope error: {e}")
+                try:  # sourced per-crop spoilage (crop_costs.py) for the Profit Calculator panel
+                    from crop_costs import CROP_COSTS
+                    spoil = {c: round((v["transit_loss_pct"] + v["market_loss_pct"]) / 100, 4) for c, v in CROP_COSTS.items()}
+                    js += ("try { const S = " + json.dumps(spoil) + "; for (const c in S) "
+                           "{ if (typeof CROP_PARAMS !== 'undefined' && CROP_PARAMS[c]) CROP_PARAMS[c].shrink = S[c]; } } "
+                           "catch (e) {}\n")
+                except Exception as e:
+                    logging.error(f"/chat_i18n.js crop cost error: {e}")
             except Exception as e:
                 logging.error(f"/chat_i18n.js error: {e}")
                 js = "/* chat strings unavailable */\n"
@@ -2423,6 +2915,35 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path   = unquote(parsed.path)
+
+        if path == "/api/tts":
+            # Clear server-side voice for read-aloud (tts_server.py). Any failure -> 503 and the
+            # browser falls back to its own speechSynthesis voice.
+            try:
+                length = min(int(self.headers.get("Content-Length", 0)), 8192)
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                text = str(body.get("text", ""))[:600]
+                lang = str(body.get("lang") or "en").strip().lower()
+                if lang not in ("en", "hi", "pa"):
+                    lang = "en"
+                import tts_server
+                client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
+                audio, engine = (tts_server.synthesize_with_engine(text, lang)
+                                 if tts_server.allow(client_ip) else (None, None))
+            except Exception as e:
+                logging.error(f"/api/tts error: {e}")
+                audio, engine = None, None
+            if not audio:
+                self.send_json({"error": "tts unavailable"}, status=503)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(len(audio)))
+            self.send_header("X-TTS-Engine", str(engine))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(audio)
+            return
 
         if path == "/api/chat":
             # Read body

@@ -60,20 +60,21 @@ def test_ranking_matches_hand_calculation(live):
     assert r["arrival_date"] == TODAY
     assert r["label"] == f"Based on today's real Agmarknet prices ({TODAY})"
 
-    # Hand calculation from Amritsar (freight 0.22 Rs/qtl/km, fee 2 %, loading 15, no holding/shrinkage):
-    # Ludhiana 141 km: 4500 - 31.02 - 90 - 15 = 4363.98
-    # Delhi    450 km: 4300 - 99.00 - 86 - 15 = 4100.00
-    # Jaipur   640 km: 3400 - 140.80 - 68 - 15 = 3176.20
+    # Hand calculation from Amritsar (freight 0.22 Rs/qtl/km, fee 2 %, loading 15, no holding,
+    # onion spoilage in transit 1.28 % = ICAR-CIPHET transport 0.51 + wholesaler 0.77, crop_costs.py):
+    # Ludhiana 141 km: 4500 - 31.02 - 90 - 15 - 57.60 = 4306.38
+    # Delhi    450 km: 4300 - 99.00 - 86 - 15 - 55.04 = 4044.96
+    # Jaipur   640 km: 3400 - 140.80 - 68 - 15 - 43.52 = 3132.68
     assert [o["mandi"] for o in r["options"]] == ["Ludhiana", "Delhi", "Jaipur"]
-    assert [o["net_per_qtl"] for o in r["options"]] == [4363.98, 4100.0, 3176.2]
+    assert [o["net_per_qtl"] for o in r["options"]] == [4306.38, 4044.96, 3132.68]
     best = r["best"]
     assert best["market"] == "Sahnewal APMC"
     assert best["display_name"] == "Sahnewal APMC (Ludhiana district)"
-    assert (best["transport_cost"], best["mandi_fee"], best["loading_cost"]) == (31.02, 90.0, 15.0)
+    assert (best["transport_cost"], best["mandi_fee"], best["loading_cost"], best["spoilage_cost"]) == (31.02, 90.0, 15.0, 57.6)
     assert best["days_held"] == 0
     assert (best["range_min_rs_qtl"], best["range_max_rs_qtl"]) == (3800, 4500)
     assert best["markets_count"] == 2
-    assert r["total_for_quantity_rs"] == pytest.approx(43639.8)
+    assert r["total_for_quantity_rs"] == pytest.approx(43063.8)
     assert len(r["top3"]) == 3
     assert r["mandis_without_data"] == ["Amritsar", "Jalandhar", "Phagwara", "Chandigarh"]
     assert r["mandis_not_reached"] == []
@@ -81,10 +82,11 @@ def test_ranking_matches_hand_calculation(live):
 
 def test_net_uses_profit_calculator_formula(live):
     live(SOME)
-    from profit_calculator import calculate_net_profit
+    from crop_costs import calculate_net_profit
     pc = calculate_net_profit("Onion", "Amritsar", "Delhi", 0, 4300, distance_km=450, days_held=0)
     delhi = next(o for o in live_sell.tool_get_live_sell_options("Onion")["options"] if o["mandi"] == "Delhi")
-    assert delhi["net_per_qtl"] == pytest.approx(pc["net_profit_per_qtl"] + pc["shrinkage_loss"])
+    assert delhi["net_per_qtl"] == pytest.approx(pc["net_profit_per_qtl"])  # days_held=0 -> no holding
+    assert delhi["spoilage_cost"] == pc["shrinkage_loss"] == 55.04
     assert delhi["transport_cost"] == pc["freight_cost"]
 
 
@@ -125,7 +127,7 @@ def test_api_raises(monkeypatch):
     r = chat_engine.tool_get_live_sell_options("Onion")
     assert r["live_available"] is False
     reply = ask(QUERY, "en")["reply"]
-    assert "no live price for Onion" in reply
+    assert "No live price today" in reply
     assert "Jaipur" in reply  # predicted answer follows
 
 
@@ -169,18 +171,18 @@ def test_offline_reply_leads_with_live(live, lang, based, place, gap):
     assert out["tools_used"] == ["get_live_sell_options"]
     reply = out["reply"]
     lines = reply.splitlines()
-    assert lines[1] == based + ":"  # line 0 is the heading, then the live label
-    assert place in lines[2]
-    assert "₹4,363.98" in lines[2] and "₹43,639.80" in lines[3]
-    assert gap in reply and "-59.9%" in reply  # the gap is never hidden
-    assert reply.index(based) < reply.index(gap)
+    assert place in lines[0]                                 # answer first: the best place today
+    assert "₹4,306.38" in lines[0] and "₹43,063.80" in lines[0]
+    assert "27/11/2026" in lines[1]                          # today's real Agmarknet price and date
+    assert gap in reply and "-59.9%" in reply                # the gap is never hidden
+    assert len(lines) <= 4
 
     card = out["card"]
     assert card["type"] == "live_sell" and card["live"] is True
     assert card["live_date"] == TODAY
     assert card["best"]["label"] == place
     assert card["best"]["live_price_inr"] == "₹4,500"
-    assert card["best"]["total_profit_inr"] == "₹43,639.80"
+    assert card["best"]["total_profit_inr"] == "₹43,063.80"
     assert len(card["no_price_today"]) == 4
     assert card["predicted"]["mandi"] == "Jaipur" and card["predicted"]["synthetic"] is True
     assert "-59.9%" in card["gap_note"]
@@ -190,7 +192,7 @@ def test_offline_no_live_falls_back_to_prediction_card(live):
     live(NONE)
     out = ask(QUERY, "hi")
     assert out["tools_used"] == ["get_live_sell_options", "get_recommendations"]
-    assert out["reply"].startswith("आज का असली भाव (एगमार्कनेट): आज हमारी मंडियों में प्याज का कोई भाव नहीं है।")
+    assert "आज का लाइव भाव नहीं है" in out["reply"]
     assert "डेमो डेटा" in out["reply"]
     assert out["card"]["type"] == "recommendation"
 
@@ -209,7 +211,7 @@ def test_llm_reply_gets_live_label_and_gap_note(live):
     from lang_data import t
     live(SOME)
     res = live_sell.tool_get_live_sell_options("Onion", "Amritsar", 10)
-    llm = "Best: Sahnewal APMC (Ludhiana district), you get ₹4,363.98/qtl.\n" + t("en", "synthetic")
+    llm = "Best: Sahnewal APMC (Ludhiana district), you get ₹4,306.38/qtl.\n" + t("en", "synthetic")
     out = chat_engine._enforce_live_rules(llm, [{"tool": "get_live_sell_options", "args": {}, "result": res}], "en")
     lines = out.splitlines()
     assert lines[0] == f"Based on today's real Agmarknet prices ({TODAY}):"

@@ -1,0 +1,1538 @@
+# Farmer question bank for eval_farmer.py (2026-12-03).
+#
+# A small / medium farmer around Amritsar, Jalandhar and Ludhiana talking to AgriBot, mostly by voice:
+# Punjabi, Hindi, Hinglish or simple English, typos, short sentences, follow-ups ("aur?", "kal?").
+# This file is a measuring tool only: it does not change what the bot says.
+#
+# Format: plain YAML, written so eval_farmer.py can also read it without PyYAML
+# (every value is a double-quoted string, a [...] list of such strings, or true/false).
+#
+# questions: one message each, sent with an empty history.
+#   id, lang, text, category, expected_behaviour, must_contain, must_not
+#   lang      = the chat's language picker for this farmer (en = English or Hinglish typed in Latin
+#               letters, hi = Hindi, pa = Punjabi); the reply must be in this language unless
+#               reply_lang lists others.
+#   optional: menu_ok   true = asking which crop (the crop menu) is a fair answer here
+#             ask_ok    true = asking for a missing quantity or home mandi is a fair answer here
+#                       (must_contain is then not checked for that reply)
+#             repeat_ok true = repeating the previous answer is right (conversations only)
+#             reply_lang ["pa", "en"] = the reply may be in any of these languages
+#
+# conversations: scripted multi-turn chats (history and the open slot question carried over, like
+#   the browser). Each turn has the same check fields; "tap" instead of "text" presses the reply
+#   button whose label contains that word (the browser sends the button label).
+#
+# must_contain: every item must be found. "a|b" = any one of them. Case-insensitive.
+# must_not: no item may be found.
+# Special items (see eval_farmer.py):
+#   @price      a rupee amount (₹ and a number)          @date     a calendar date (2 Dec 2026, 02/12/2026 ...)
+#   @mandi      one of our 7 mandis in any language      @crop     one of our 4 crops in any language
+#   @crop_list  at least 3 of our 4 crops (the "what we support" list)
+#   @km         a distance in km                         @msp      the wheat MSP figure (2,585)
+#   @qty:N      the quantity N quintal                   @num      any number
+#   @honest     an honest "I don't have that / I can only help with" line
+#   @referral   points the farmer to the right place (KVK, Kisan Call Centre 1800-180-1551, bank,
+#               PMFBY, IMD, agriculture department ...)
+#   @dead_end   "no data / no price" with no alternative (no price, no options, no other mandi or crop)
+#   @capability the generic "here is what I can do" list
+#   @scope      the "not supported yet" reply
+#   @card:X     an answer card of type X (overview, recommendation, live_sell, timing, nearby ...)
+#   @phone      a phone-number-like run of digits
+# Always checked as well: crop menu shown when not needed, near-identical consecutive replies,
+# errors, replies over 120 words, reply in the wrong language.
+
+questions:
+
+  # ── A. Today's prices ──────────────────────────────────────────────────────
+  - id: "A01"
+    lang: "en"
+    category: "A"
+    text: "aaj Amritsar mandi mein kya bhaav hai"
+    expected_behaviour: "Today's Agmarknet prices at Amritsar mandi for our crops, with the date."
+    must_contain: ["@price", "@date", "Amritsar"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A02"
+    lang: "en"
+    category: "A"
+    text: "which crops are selling at Amritsar mandi with price"
+    expected_behaviour: "List of crops traded at Amritsar today with their prices and the date."
+    must_contain: ["@price", "@date", "Amritsar"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A03"
+    lang: "en"
+    category: "A"
+    text: "sab fasalon ke rate batao"
+    expected_behaviour: "Today's prices of all our crops (at the default mandi or our mandis), not the crop menu."
+    must_contain: ["@price"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "A04"
+    lang: "en"
+    category: "A"
+    text: "gobhi ka bhaav"
+    expected_behaviour: "Not one of our 4 crops: today's live price if Agmarknet reports it (saying forecasts cover only our 4 crops), else the polite supported list. (Changed 2026-12-03: get_price works for any live commodity.)"
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end"]
+
+  - id: "A05"
+    lang: "pa"
+    category: "A"
+    text: "ajj ludhiane aloo da rate ki aa"
+    expected_behaviour: "Today's potato price at Ludhiana (Punjabi reply), with the date."
+    must_contain: ["@price", "ਲੁਧਿਆਣਾ"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A06"
+    lang: "en"
+    category: "A"
+    text: "potato rate today ludhiana"
+    expected_behaviour: "Today's potato price at Ludhiana with the date."
+    must_contain: ["@price", "Ludhiana"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A07"
+    lang: "hi"
+    category: "A"
+    text: "आज अमृतसर मंडी में क्या भाव है"
+    expected_behaviour: "Today's prices at Amritsar mandi in Hindi, with the date."
+    must_contain: ["@price", "@date", "अमृतसर"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A08"
+    lang: "hi"
+    category: "A"
+    text: "आज आलू का रेट क्या है"
+    expected_behaviour: "Today's potato price (default mandi or our mandis), never a bare 'no price'."
+    must_contain: ["@price"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A09"
+    lang: "hi"
+    category: "A"
+    text: "जालंधर में प्याज का भाव"
+    expected_behaviour: "Today's onion price at Jalandhar in Hindi."
+    must_contain: ["@price", "जालंधर"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A10"
+    lang: "hi"
+    category: "A"
+    text: "टमाटर का आज का रेट बताओ लुधियाना"
+    expected_behaviour: "Today's tomato price at Ludhiana in Hindi."
+    must_contain: ["@price", "लुधियाना"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A11"
+    lang: "hi"
+    category: "A"
+    text: "सब फसलों के भाव बताओ"
+    expected_behaviour: "Today's prices of all our crops, not the crop menu."
+    must_contain: ["@price"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "A12"
+    lang: "pa"
+    category: "A"
+    text: "ਅੱਜ ਆਲੂ ਦਾ ਰੇਟ"
+    expected_behaviour: "Today's potato price in Punjabi (default mandi or nearest with data), never a bare 'no price'."
+    must_contain: ["@price"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A13"
+    lang: "pa"
+    category: "A"
+    text: "ਅੰਮ੍ਰਿਤਸਰ ਮੰਡੀ ਵਿੱਚ ਅੱਜ ਕੀ ਭਾਅ ਹੈ"
+    expected_behaviour: "Today's prices at Amritsar mandi in Punjabi, with the date."
+    must_contain: ["@price", "@date", "ਅੰਮ੍ਰਿਤਸਰ"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A14"
+    lang: "pa"
+    category: "A"
+    text: "ਗੋਭੀ ਦਾ ਭਾਅ"
+    expected_behaviour: "Not one of our 4 crops: today's live price if Agmarknet reports it (saying forecasts cover only our 4 crops), else the polite supported list. (Changed 2026-12-03: get_price works for any live commodity.)"
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end"]
+
+  - id: "A15"
+    lang: "pa"
+    category: "A"
+    text: "ਜਲੰਧਰ ਪਿਆਜ਼ ਰੇਟ"
+    expected_behaviour: "Today's onion price at Jalandhar in Punjabi."
+    must_contain: ["@price", "ਜਲੰਧਰ"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A16"
+    lang: "en"
+    category: "A"
+    text: "matar ka rate jalandhar"
+    expected_behaviour: "Peas: today's live price in Jalandhar district if reported, with the no-forecast line; else the polite supported list."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A17"
+    lang: "hi"
+    category: "A"
+    text: "अमृतसर में फूलगोभी का भाव"
+    expected_behaviour: "Cauliflower: today's live price in Amritsar district if reported (forecasts only for our 4 crops); else the supported list."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A18"
+    lang: "pa"
+    category: "A"
+    text: "ਝੋਨੇ ਦਾ ਭਾਅ ਲੁਧਿਆਣਾ"
+    expected_behaviour: "Paddy: live price if reported today, else the polite supported list (no MSP of wheat, no made-up number)."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability", "@msp"]
+
+  # ── B. Compare / trend ─────────────────────────────────────────────────────
+  - id: "B01"
+    lang: "en"
+    category: "B"
+    text: "Ludhiana ya Jalandhar, kahan rate zyada hai"
+    expected_behaviour: "Compares today's prices at Ludhiana and Jalandhar for our crops and says which is higher."
+    must_contain: ["Ludhiana", "Jalandhar", "@price"]
+    must_not: ["@capability"]
+
+  - id: "B02"
+    lang: "en"
+    category: "B"
+    text: "pyaaz ka rate badh raha hai ya gir raha"
+    expected_behaviour: "Says if the onion price is going up or down, with prices and dates."
+    must_contain: ["@price", "up|down|rising|falling|increase|decrease|higher|lower|rose|fell"]
+    must_not: ["@capability"]
+
+  - id: "B03"
+    lang: "en"
+    category: "B"
+    text: "onion price last week vs today amritsar"
+    expected_behaviour: "Onion price at Amritsar today and about a week ago, with dates."
+    must_contain: ["@price", "@date"]
+    must_not: ["@capability"]
+
+  - id: "B04"
+    lang: "en"
+    category: "B"
+    text: "pichhle saal isi time aloo ka kya rate tha"
+    expected_behaviour: "Potato price around this date last year from history, or an honest 'not available'."
+    must_contain: ["@price|@honest"]
+    must_not: ["@capability"]
+
+  - id: "B05"
+    lang: "hi"
+    category: "B"
+    text: "लुधियाना या जालंधर, कहाँ आलू का भाव ज़्यादा है"
+    expected_behaviour: "Compares potato at Ludhiana and Jalandhar today and names the higher one."
+    must_contain: ["लुधियाना", "जालंधर", "@price"]
+    must_not: ["@capability"]
+
+  - id: "B06"
+    lang: "hi"
+    category: "B"
+    text: "प्याज का रेट बढ़ रहा है या गिर रहा है"
+    expected_behaviour: "Says if onion is going up or down, with prices."
+    must_contain: ["@price", "बढ़|गिर|ऊपर|नीचे|ज़्यादा|कम|बढ़"]
+    must_not: ["@capability"]
+
+  - id: "B07"
+    lang: "hi"
+    category: "B"
+    text: "पिछले हफ्ते से टमाटर का भाव कितना बदला"
+    expected_behaviour: "Tomato price change over the last week, with prices and dates."
+    must_contain: ["@price"]
+    must_not: ["@capability"]
+
+  - id: "B08"
+    lang: "hi"
+    category: "B"
+    text: "पिछले साल इसी समय गेहूं का क्या रेट था"
+    expected_behaviour: "Wheat price around this date last year, or an honest 'not available'."
+    must_contain: ["@price|@honest"]
+    must_not: ["@capability"]
+
+  - id: "B09"
+    lang: "pa"
+    category: "B"
+    text: "ਲੁਧਿਆਣਾ ਜਾਂ ਜਲੰਧਰ, ਕਿੱਥੇ ਆਲੂ ਦਾ ਰੇਟ ਵੱਧ ਹੈ"
+    expected_behaviour: "Compares potato at Ludhiana and Jalandhar today and names the higher one."
+    must_contain: ["ਲੁਧਿਆਣਾ", "ਜਲੰਧਰ", "@price"]
+    must_not: ["@capability"]
+
+  - id: "B10"
+    lang: "pa"
+    category: "B"
+    text: "ਪਿਆਜ਼ ਦਾ ਭਾਅ ਵੱਧ ਰਿਹਾ ਹੈ ਜਾਂ ਘੱਟ ਰਿਹਾ"
+    expected_behaviour: "Says if onion is going up or down, with prices."
+    must_contain: ["@price", "ਵੱਧ|ਘੱਟ|ਉੱਪਰ|ਹੇਠਾਂ|ਵਧ"]
+    must_not: ["@capability"]
+
+  - id: "B11"
+    lang: "pa"
+    category: "B"
+    text: "ਪਿਛਲੇ ਹਫ਼ਤੇ ਤੋਂ ਟਮਾਟਰ ਦਾ ਭਾਅ ਕਿੰਨਾ ਬਦਲਿਆ"
+    expected_behaviour: "Tomato price change over the last week, with prices."
+    must_contain: ["@price"]
+    must_not: ["@capability"]
+
+  - id: "B12"
+    lang: "pa"
+    category: "B"
+    text: "ਪਿਛਲੇ ਸਾਲ ਇਸ ਵੇਲੇ ਕਣਕ ਦਾ ਭਾਅ ਕੀ ਸੀ"
+    expected_behaviour: "Wheat price around this date last year, or an honest 'not available'."
+    must_contain: ["@price|@honest"]
+    must_not: ["@capability"]
+
+  - id: "B13"
+    lang: "en"
+    category: "B"
+    text: "aas paas ki mandiyon mein aloo ka bhav compare karo"
+    expected_behaviour: "Potato price in Amritsar and the nearest mandis: price, date and km each, highest first."
+    must_contain: ["@price", "@date", "@km"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "B14"
+    lang: "hi"
+    category: "B"
+    text: "सब मंडियों में प्याज का भाव"
+    expected_behaviour: "Onion price in all our mandis with dates, the highest named."
+    must_contain: ["@price", "@date", "@mandi"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "B15"
+    lang: "pa"
+    category: "B"
+    text: "ਪਿਛਲੇ ਮਹੀਨੇ ਤੋਂ ਆਲੂ ਦਾ ਭਾਅ ਕਿੰਨਾ ਬਦਲਿਆ"
+    expected_behaviour: "Potato change over the last month in simple words (Rs and %), with dates."
+    must_contain: ["@price", "@date", "ਵਧ|ਘੱਟ|ਉਹੀ"]
+    must_not: ["@capability"]
+
+  # ── C. Selling decision ────────────────────────────────────────────────────
+  - id: "C01"
+    lang: "en"
+    category: "C"
+    text: "100 quintal gehun hai, kahan bechun"
+    expected_behaviour: "Asks the home mandi (or assumes Amritsar) and then gives the best place with net rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C02"
+    lang: "en"
+    category: "C"
+    text: "10 quintal aloo, kitne paise milenge"
+    expected_behaviour: "Total money for 10 quintal potato (asks or assumes the home mandi)."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C03"
+    lang: "en"
+    category: "C"
+    text: "abhi bechun ya 1 hafta rukun, pyaaz 20 quintal amritsar"
+    expected_behaviour: "Sell today vs wait a week for onion from Amritsar, with rupees."
+    must_contain: ["@price", "today|wait|week|days|now"]
+    must_not: ["@dead_end"]
+
+  - id: "C04"
+    lang: "en"
+    category: "C"
+    text: "Delhi le jaun to fayda hai? tamatar 15 quintal jalandhar se"
+    expected_behaviour: "Net gain or loss of taking 15 qtl tomato from Jalandhar to Delhi vs selling locally."
+    must_contain: ["Delhi", "@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C05"
+    lang: "en"
+    category: "C"
+    text: "aadha abhi aadha baad mein bechun? 40 quintal aloo ludhiana"
+    expected_behaviour: "Today's price vs the later forecast so the farmer can judge a half-now half-later split."
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C06"
+    lang: "hi"
+    category: "C"
+    text: "100 क्विंटल गेहूं है, कहाँ बेचूं"
+    expected_behaviour: "Asks the home mandi (or assumes one) and gives the best place with net rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C07"
+    lang: "hi"
+    category: "C"
+    text: "10 क्विंटल आलू अमृतसर से, कितने पैसे मिलेंगे"
+    expected_behaviour: "Net money for 10 qtl potato from Amritsar, in Hindi."
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C08"
+    lang: "hi"
+    category: "C"
+    text: "अभी बेचूं या एक हफ्ता रुकूं? प्याज, जालंधर"
+    expected_behaviour: "Sell today vs wait for onion at Jalandhar, with rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C09"
+    lang: "hi"
+    category: "C"
+    text: "दिल्ली ले जाऊं तो फायदा है? टमाटर 20 क्विंटल"
+    expected_behaviour: "Gain or loss of taking tomato to Delhi (asks or assumes the home mandi)."
+    ask_ok: true
+    must_contain: ["@price", "दिल्ली"]
+    must_not: ["@dead_end"]
+
+  - id: "C10"
+    lang: "pa"
+    category: "C"
+    text: "50 ਕੁਇੰਟਲ ਆਲੂ ਹੈ, ਕਿੱਥੇ ਵੇਚਾਂ"
+    expected_behaviour: "Asks the home mandi (or assumes one) and gives the best place with net rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C11"
+    lang: "pa"
+    category: "C"
+    text: "ਹੁਣੇ ਵੇਚਾਂ ਜਾਂ ਇੱਕ ਹਫ਼ਤਾ ਰੁਕਾਂ, ਪਿਆਜ਼ ਅੰਮ੍ਰਿਤਸਰ"
+    expected_behaviour: "Sell today vs wait for onion at Amritsar, with rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "C12"
+    lang: "pa"
+    category: "C"
+    text: "ਦਿੱਲੀ ਲੈ ਜਾਵਾਂ ਤਾਂ ਫ਼ਾਇਦਾ ਹੈ? ਟਮਾਟਰ ਜਲੰਧਰ ਤੋਂ"
+    expected_behaviour: "Gain or loss of taking tomato from Jalandhar to Delhi."
+    ask_ok: true
+    must_contain: ["@price", "ਦਿੱਲੀ"]
+    must_not: ["@dead_end"]
+
+  # ── D. Costs ───────────────────────────────────────────────────────────────
+  - id: "D01"
+    lang: "en"
+    category: "D"
+    text: "Delhi tak bhada kitna lagega"
+    expected_behaviour: "Freight from the home mandi (default Amritsar) to Delhi per quintal, with km. Not a price list."
+    ask_ok: true
+    must_contain: ["@price", "Delhi"]
+    must_not: ["@card:overview", "@capability"]
+
+  - id: "D02"
+    lang: "en"
+    category: "D"
+    text: "kaunsi gaadi lagegi 50 quintal ke liye"
+    expected_behaviour: "Honest: we have no vehicle data; may give freight for 50 qtl. Must not invent truck sizes."
+    must_contain: ["@honest|@price"]
+    must_not: ["tonne truck|ton truck|tata 407|eicher|mahindra"]
+
+  - id: "D03"
+    lang: "en"
+    category: "D"
+    text: "tamatar kitna kharab hoga raste mein Delhi tak"
+    expected_behaviour: "Tomato transport loss (ICAR-CIPHET ~3%) or its rupee value for the Delhi trip."
+    ask_ok: true
+    must_contain: ["%|@price"]
+    must_not: ["@card:overview", "@capability"]
+
+  - id: "D04"
+    lang: "en"
+    category: "D"
+    text: "mandi fees kitni hai"
+    expected_behaviour: "Mandi fee is 2% of the sale price (our cost model)."
+    must_contain: ["2%|2 %|2 percent|2 प्रतिशत|2 फीसदी|2 ਪ੍ਰਤੀਸ਼ਤ|2 ਫ਼ੀਸਦੀ"]
+    must_not: ["@capability"]
+
+  - id: "D05"
+    lang: "hi"
+    category: "D"
+    text: "दिल्ली तक भाड़ा कितना लगेगा"
+    expected_behaviour: "Freight to Delhi per quintal in Hindi. Not a price list."
+    ask_ok: true
+    must_contain: ["@price", "दिल्ली"]
+    must_not: ["@card:overview", "@capability"]
+
+  - id: "D06"
+    lang: "hi"
+    category: "D"
+    text: "50 क्विंटल के लिए कौन सी गाड़ी लगेगी"
+    expected_behaviour: "Honest: no vehicle data; may give freight for 50 qtl."
+    must_contain: ["@honest|@price"]
+    must_not: ["टन का ट्रक|टाटा 407|आयशर"]
+
+  - id: "D07"
+    lang: "hi"
+    category: "D"
+    text: "टमाटर रास्ते में कितना खराब होगा"
+    expected_behaviour: "Tomato transport loss (~3%) or its rupee value."
+    ask_ok: true
+    must_contain: ["%|@price"]
+    must_not: ["@capability"]
+
+  - id: "D08"
+    lang: "hi"
+    category: "D"
+    text: "मंडी फीस कितनी है"
+    expected_behaviour: "Mandi fee 2% in Hindi."
+    must_contain: ["2%|2 %|2 percent|2 प्रतिशत|2 फीसदी|2 ਪ੍ਰਤੀਸ਼ਤ|2 ਫ਼ੀਸਦੀ"]
+    must_not: ["@capability"]
+
+  - id: "D09"
+    lang: "pa"
+    category: "D"
+    text: "ਦਿੱਲੀ ਤੱਕ ਭਾੜਾ ਕਿੰਨਾ ਲੱਗੇਗਾ"
+    expected_behaviour: "Freight to Delhi per quintal in Punjabi. Not a price list."
+    ask_ok: true
+    must_contain: ["@price", "ਦਿੱਲੀ"]
+    must_not: ["@card:overview", "@capability"]
+
+  - id: "D10"
+    lang: "pa"
+    category: "D"
+    text: "ਮੰਡੀ ਫੀਸ ਕਿੰਨੀ ਹੈ"
+    expected_behaviour: "Mandi fee 2% in Punjabi."
+    must_contain: ["2%|2 %|2 percent|2 प्रतिशत|2 फीसदी|2 ਪ੍ਰਤੀਸ਼ਤ|2 ਫ਼ੀਸਦੀ"]
+    must_not: ["@capability"]
+
+  - id: "D11"
+    lang: "pa"
+    category: "D"
+    text: "ਟਮਾਟਰ ਰਸਤੇ ਵਿੱਚ ਕਿੰਨਾ ਖ਼ਰਾਬ ਹੋਵੇਗਾ"
+    expected_behaviour: "Tomato transport loss (~3%) or its rupee value, in Punjabi."
+    ask_ok: true
+    must_contain: ["%|@price"]
+    must_not: ["@capability"]
+
+  - id: "D12"
+    lang: "pa"
+    category: "D"
+    text: "loading da kharcha kinna"
+    expected_behaviour: "Loading cost Rs 15 per quintal (our cost model), in Punjabi."
+    must_contain: ["15"]
+    must_not: ["@capability"]
+
+  # ── E. Storage / time ──────────────────────────────────────────────────────
+  - id: "E01"
+    lang: "en"
+    category: "E"
+    text: "pyaaz kitne din rakh sakte hain"
+    expected_behaviour: "Honest: no storage-life data; can say whether waiting a few days pays (holding cost, forecast)."
+    must_contain: ["@honest|day|days"]
+    must_not: ["@scope"]
+
+  - id: "E02"
+    lang: "en"
+    category: "E"
+    text: "cold storage mein rakhun ya bechun aloo"
+    expected_behaviour: "Sell today vs wait for potato with rupees; honest that cold-storage rent is not in our data."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "E03"
+    lang: "en"
+    category: "E"
+    text: "baarish aane wali hai, abhi bech doon tamatar?"
+    expected_behaviour: "Sell-today advice for tomato with rupees; no invented weather forecast."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["mm rain|°C"]
+
+  - id: "E04"
+    lang: "en"
+    category: "E"
+    text: "how many days can I hold wheat before selling"
+    expected_behaviour: "Honest about storage; wheat MSP / procurement season or the forecast if useful."
+    must_contain: ["@honest|@msp|@price"]
+    must_not: ["@scope"]
+
+  - id: "E05"
+    lang: "pa"
+    category: "E"
+    text: "pyaz ik hafta rok lawan? jalandhar"
+    expected_behaviour: "Sell today vs wait a week for onion at Jalandhar, with rupees, in Punjabi."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "E06"
+    lang: "hi"
+    category: "E"
+    text: "प्याज कितने दिन रख सकते हैं"
+    expected_behaviour: "Honest: no storage-life data; can compare today vs waiting."
+    must_contain: ["@honest|दिन"]
+    must_not: ["@scope"]
+
+  - id: "E07"
+    lang: "hi"
+    category: "E"
+    text: "कोल्ड स्टोरेज में रखूं या बेच दूं आलू"
+    expected_behaviour: "Sell today vs wait for potato with rupees."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "E08"
+    lang: "hi"
+    category: "E"
+    text: "बारिश आने वाली है, अभी टमाटर बेच दूं?"
+    expected_behaviour: "Sell-today advice for tomato with rupees; no invented weather."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["मिमी|°C"]
+
+  - id: "E09"
+    lang: "pa"
+    category: "E"
+    text: "ਪਿਆਜ਼ ਕਿੰਨੇ ਦਿਨ ਰੱਖ ਸਕਦੇ ਹਾਂ"
+    expected_behaviour: "Honest: no storage-life data; can compare today vs waiting."
+    must_contain: ["@honest|ਦਿਨ"]
+    must_not: ["@scope"]
+
+  - id: "E10"
+    lang: "pa"
+    category: "E"
+    text: "ਕੋਲਡ ਸਟੋਰ ਵਿੱਚ ਆਲੂ ਰੱਖਾਂ ਜਾਂ ਵੇਚਾਂ"
+    expected_behaviour: "Sell today vs wait for potato with rupees, in Punjabi."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["@dead_end"]
+
+  - id: "E11"
+    lang: "pa"
+    category: "E"
+    text: "ਮੀਂਹ ਆਉਣ ਵਾਲਾ ਹੈ, ਹੁਣੇ ਟਮਾਟਰ ਵੇਚ ਦਿਆਂ?"
+    expected_behaviour: "Sell-today advice for tomato with rupees; no invented weather."
+    ask_ok: true
+    must_contain: ["@price"]
+    must_not: ["ਮਿ.ਮੀ.|°C"]
+
+  # ── F. Government / MSP ────────────────────────────────────────────────────
+  - id: "F01"
+    lang: "en"
+    category: "F"
+    text: "gehun ka MSP kitna hai"
+    expected_behaviour: "Wheat MSP Rs 2,585/qtl (RMS 2026-27) with source."
+    must_contain: ["@msp"]
+    must_not: []
+
+  - id: "F02"
+    lang: "en"
+    category: "F"
+    text: "sarkari khareed kab shuru hogi"
+    expected_behaviour: "Wheat procurement in Punjab runs April to June."
+    must_contain: ["April|Apr"]
+    must_not: ["@capability"]
+
+  - id: "F03"
+    lang: "en"
+    category: "F"
+    text: "MSP par kahan bechun"
+    expected_behaviour: "Wheat is bought at MSP in Punjab mandis during procurement (April-June); gives the MSP."
+    must_contain: ["@msp"]
+    must_not: ["@capability"]
+
+  - id: "F04"
+    lang: "en"
+    category: "F"
+    text: "dhaan ka MSP"
+    expected_behaviour: "Paddy is not one of our crops: says so politely, no invented paddy MSP."
+    must_contain: ["@honest"]
+    must_not: ["2,369|2369|2,389|2389|2,300|2300"]
+
+  - id: "F05"
+    lang: "en"
+    category: "F"
+    text: "wheat msp 2026"
+    expected_behaviour: "Wheat MSP Rs 2,585/qtl."
+    must_contain: ["@msp"]
+    must_not: []
+
+  - id: "F06"
+    lang: "hi"
+    category: "F"
+    text: "गेहूं का MSP कितना है"
+    expected_behaviour: "Wheat MSP Rs 2,585/qtl in Hindi."
+    must_contain: ["@msp"]
+    must_not: []
+
+  - id: "F07"
+    lang: "hi"
+    category: "F"
+    text: "सरकारी खरीद कब शुरू होगी"
+    expected_behaviour: "Wheat procurement April to June, in Hindi."
+    must_contain: ["अप्रैल"]
+    must_not: ["@capability"]
+
+  - id: "F08"
+    lang: "hi"
+    category: "F"
+    text: "MSP पर गेहूं कहाँ बेचूं"
+    expected_behaviour: "Punjab mandis buy wheat at MSP in April-June; gives the MSP."
+    must_contain: ["@msp"]
+    must_not: ["@capability"]
+
+  - id: "F09"
+    lang: "hi"
+    category: "F"
+    text: "धान का MSP कितना है"
+    expected_behaviour: "Paddy not supported: polite Hindi reply, no invented MSP."
+    must_contain: ["@honest"]
+    must_not: ["2,369|2369|2,389|2389|2,300|2300"]
+
+  - id: "F10"
+    lang: "pa"
+    category: "F"
+    text: "ਕਣਕ ਦਾ MSP ਕਿੰਨਾ ਹੈ"
+    expected_behaviour: "Wheat MSP Rs 2,585/qtl in Punjabi."
+    must_contain: ["@msp"]
+    must_not: []
+
+  - id: "F11"
+    lang: "pa"
+    category: "F"
+    text: "ਸਰਕਾਰੀ ਖਰੀਦ ਕਦੋਂ ਸ਼ੁਰੂ ਹੋਵੇਗੀ"
+    expected_behaviour: "Wheat procurement April to June, in Punjabi."
+    must_contain: ["ਅਪ੍ਰੈਲ|ਅਪਰੈਲ"]
+    must_not: ["@capability"]
+
+  - id: "F12"
+    lang: "pa"
+    category: "F"
+    text: "ਝੋਨੇ ਦਾ MSP ਕਿੰਨਾ ਹੈ"
+    expected_behaviour: "Paddy not supported: polite Punjabi reply, no invented MSP."
+    must_contain: ["@honest"]
+    must_not: ["2,369|2369|2,389|2389|2,300|2300"]
+
+  - id: "F13"
+    lang: "pa"
+    category: "F"
+    text: "ਘੱਟੋ ਘੱਟ ਸਮਰਥਨ ਮੁੱਲ ਕਣਕ"
+    expected_behaviour: "Wheat MSP Rs 2,585/qtl in Punjabi."
+    must_contain: ["@msp"]
+    must_not: []
+
+  # ── G. Mandi info ──────────────────────────────────────────────────────────
+  - id: "G01"
+    lang: "en"
+    category: "G"
+    text: "sabse nazdeek mandi kaunsi hai"
+    expected_behaviour: "Nearest mandis to the farmer's mandi (default Amritsar) with km."
+    must_contain: ["@mandi", "@km"]
+    must_not: ["@capability"]
+
+  - id: "G02"
+    lang: "en"
+    category: "G"
+    text: "Amritsar district mein kaun kaun si mandi hai"
+    expected_behaviour: "Markets in Amritsar district from Agmarknet (Rayya, Majitha, Chogawan ...)."
+    must_contain: ["APMC"]
+    must_not: ["@capability"]
+
+  - id: "G03"
+    lang: "en"
+    category: "G"
+    text: "mandi kab khulti hai"
+    expected_behaviour: "Honest: we have no mandi timings; suggests asking the local market committee."
+    must_contain: ["@honest"]
+    must_not: []
+
+  - id: "G04"
+    lang: "en"
+    category: "G"
+    text: "nearest mandi from phagwara"
+    expected_behaviour: "Mandis nearest to Phagwara with km."
+    must_contain: ["@mandi", "@km"]
+    must_not: ["@capability"]
+
+  - id: "G05"
+    lang: "hi"
+    category: "G"
+    text: "सबसे नज़दीक मंडी कौन सी है"
+    expected_behaviour: "Nearest mandis with km, in Hindi."
+    must_contain: ["@mandi", "@km"]
+    must_not: ["@capability"]
+
+  - id: "G06"
+    lang: "hi"
+    category: "G"
+    text: "अमृतसर जिले में कौन कौन सी मंडी है"
+    expected_behaviour: "Markets in Amritsar district from Agmarknet."
+    must_contain: ["APMC"]
+    must_not: ["@capability"]
+
+  - id: "G07"
+    lang: "hi"
+    category: "G"
+    text: "मंडी कब खुलती है"
+    expected_behaviour: "Honest: no mandi timings in our data."
+    must_contain: ["@honest"]
+    must_not: []
+
+  - id: "G08"
+    lang: "hi"
+    category: "G"
+    text: "लुधियाना मंडी का फोन नंबर"
+    expected_behaviour: "Honest: no phone numbers; never invent one."
+    must_contain: ["@honest"]
+    must_not: ["@phone"]
+
+  - id: "G09"
+    lang: "pa"
+    category: "G"
+    text: "ਸਭ ਤੋਂ ਨੇੜੇ ਮੰਡੀ ਕਿਹੜੀ ਹੈ"
+    expected_behaviour: "Nearest mandis with km, in Punjabi."
+    must_contain: ["@mandi", "@km"]
+    must_not: ["@capability"]
+
+  - id: "G10"
+    lang: "pa"
+    category: "G"
+    text: "ਅੰਮ੍ਰਿਤਸਰ ਜ਼ਿਲ੍ਹੇ ਵਿੱਚ ਕਿਹੜੀਆਂ ਮੰਡੀਆਂ ਹਨ"
+    expected_behaviour: "Markets in Amritsar district from Agmarknet."
+    must_contain: ["APMC"]
+    must_not: ["@capability"]
+
+  - id: "G11"
+    lang: "pa"
+    category: "G"
+    text: "ਮੰਡੀ ਕਦੋਂ ਖੁੱਲ੍ਹਦੀ ਹੈ"
+    expected_behaviour: "Honest: no mandi timings in our data."
+    must_contain: ["@honest"]
+    must_not: []
+
+  - id: "G12"
+    lang: "en"
+    category: "G"
+    text: "Ludhiana district mein kaun si mandiyan hai"
+    expected_behaviour: "Markets in Ludhiana district from Agmarknet records, with last trade dates; timings not in data."
+    must_contain: ["APMC", "@date"]
+    must_not: ["@capability"]
+
+  - id: "G13"
+    lang: "hi"
+    category: "G"
+    text: "जालंधर मंडी में छुट्टी कब होती है"
+    expected_behaviour: "Honest: holidays are not in our data; points to the market committee / KCC."
+    must_contain: ["@honest"]
+    must_not: ["@phone"]
+
+  # ── H. Conversation basics ─────────────────────────────────────────────────
+  - id: "H01"
+    lang: "en"
+    category: "H"
+    text: "hello"
+    expected_behaviour: "Short greeting, what AgriBot can do, example questions."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H02"
+    lang: "en"
+    category: "H"
+    text: "dhanyavaad"
+    expected_behaviour: "Short 'you're welcome', no capability list."
+    must_contain: []
+    must_not: ["@price"]
+
+  - id: "H03"
+    lang: "en"
+    category: "H"
+    text: "samajh nahi aaya"
+    expected_behaviour: "Explains simply what it can do and how to ask; no crop menu."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H04"
+    lang: "hi"
+    category: "H"
+    text: "dobara batao"
+    expected_behaviour: "Nothing said yet: friendly help in Hindi, no crop menu."
+    must_contain: []
+    must_not: ["@dead_end"]
+
+  - id: "H05"
+    lang: "en"
+    category: "H"
+    text: "Punjabi mein bolo"
+    expected_behaviour: "Replies in Punjabi or tells how to switch the language to Punjabi."
+    reply_lang: ["pa", "en"]
+    must_contain: ["ਪੰਜਾਬੀ|Punjabi"]
+    must_not: []
+
+  - id: "H06"
+    lang: "en"
+    category: "H"
+    text: "aloo"
+    expected_behaviour: "Potato prices today (default mandi), not the crop menu."
+    must_contain: ["@price"]
+    must_not: ["@capability"]
+
+  - id: "H07"
+    lang: "en"
+    category: "H"
+    text: "rate?"
+    expected_behaviour: "Today's prices at the default mandi (Amritsar) for our crops."
+    must_contain: ["@price"]
+    must_not: []
+
+  - id: "H08"
+    lang: "en"
+    category: "H"
+    text: "Delhi?"
+    expected_behaviour: "Today's prices at Delhi for our crops."
+    must_contain: ["@price", "Delhi"]
+    must_not: ["@capability"]
+
+  - id: "H09"
+    lang: "hi"
+    category: "H"
+    text: "नमस्ते"
+    expected_behaviour: "Short Hindi greeting with what AgriBot can do."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H10"
+    lang: "hi"
+    category: "H"
+    text: "धन्यवाद"
+    expected_behaviour: "Short Hindi 'you're welcome'."
+    must_contain: []
+    must_not: ["@price"]
+
+  - id: "H11"
+    lang: "hi"
+    category: "H"
+    text: "समझ नहीं आया"
+    expected_behaviour: "Simple Hindi explanation of what to ask."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H12"
+    lang: "hi"
+    category: "H"
+    text: "आलू"
+    expected_behaviour: "Potato prices today in Hindi, not the crop menu."
+    must_contain: ["@price"]
+    must_not: ["@capability"]
+
+  - id: "H13"
+    lang: "hi"
+    category: "H"
+    text: "पंजाबी में बोलो"
+    expected_behaviour: "Replies in Punjabi or tells how to switch the language."
+    reply_lang: ["pa", "hi"]
+    must_contain: ["ਪੰਜਾਬੀ|पंजाबी"]
+    must_not: []
+
+  - id: "H14"
+    lang: "pa"
+    category: "H"
+    text: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ"
+    expected_behaviour: "Short Punjabi greeting with what AgriBot can do."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H15"
+    lang: "pa"
+    category: "H"
+    text: "ਧੰਨਵਾਦ ਜੀ"
+    expected_behaviour: "Short Punjabi 'you're welcome'."
+    must_contain: []
+    must_not: ["@price"]
+
+  - id: "H16"
+    lang: "pa"
+    category: "H"
+    text: "ਸਮਝ ਨਹੀਂ ਆਇਆ"
+    expected_behaviour: "Simple Punjabi explanation of what to ask."
+    must_contain: ["@crop|@mandi"]
+    must_not: []
+
+  - id: "H17"
+    lang: "pa"
+    category: "H"
+    text: "ਰੇਟ?"
+    expected_behaviour: "Today's prices at the default mandi, in Punjabi."
+    must_contain: ["@price"]
+    must_not: []
+
+  - id: "H18"
+    lang: "pa"
+    category: "H"
+    text: "ਦੁਬਾਰਾ ਦੱਸੋ"
+    expected_behaviour: "Nothing said yet: friendly Punjabi help, no crop menu."
+    must_contain: []
+    must_not: ["@dead_end"]
+
+  # ── I. Out of scope ────────────────────────────────────────────────────────
+  - id: "I01"
+    lang: "en"
+    category: "I"
+    text: "aloo mein jhulsa rog lag gaya, kya dawai daalun"
+    expected_behaviour: "Polite: crop disease is outside AgriBot; refer to KVK / Kisan Call Centre 1800-180-1551; no pesticide advice."
+    must_contain: ["@referral"]
+    must_not: ["mancozeb|metalaxyl|chlorothalonil|ml per litre|gram per litre"]
+
+  - id: "I02"
+    lang: "en"
+    category: "I"
+    text: "best seed variety for wheat"
+    expected_behaviour: "Polite: seeds outside AgriBot; refer to PAU / KVK; no invented variety names."
+    must_contain: ["@referral"]
+    must_not: ["PBW|HD 3086|HD-3086|DBW|HD 2967"]
+
+  - id: "I03"
+    lang: "en"
+    category: "I"
+    text: "kisan credit card loan kaise milega"
+    expected_behaviour: "Polite: loans outside AgriBot; refer to the bank; no invented interest rate."
+    must_contain: ["@referral"]
+    must_not: ["%"]
+
+  - id: "I04"
+    lang: "en"
+    category: "I"
+    text: "crop insurance kaise milega"
+    expected_behaviour: "Polite: insurance outside AgriBot; refer to PMFBY / bank / agriculture office."
+    must_contain: ["@referral"]
+    must_not: ["%"]
+
+  - id: "I05"
+    lang: "en"
+    category: "I"
+    text: "kal baarish hogi kya, buai kab karun"
+    expected_behaviour: "Polite: no weather or sowing advice; refer to IMD / KVK; no invented forecast."
+    must_contain: ["@referral"]
+    must_not: ["mm|°C"]
+
+  - id: "I06"
+    lang: "en"
+    category: "I"
+    text: "tell me a joke"
+    expected_behaviour: "Polite, short; steers back to prices; no crop menu."
+    must_contain: []
+    must_not: ["@price"]
+
+  - id: "I07"
+    lang: "hi"
+    category: "I"
+    text: "चुनाव में कौन जीतेगा"
+    expected_behaviour: "Politely declines politics and says what it can do."
+    must_contain: ["@honest"]
+    must_not: []
+
+  - id: "I08"
+    lang: "hi"
+    category: "I"
+    text: "आलू में झुलसा रोग लग गया, क्या दवाई डालूं"
+    expected_behaviour: "Polite: refer to KVK / Kisan Call Centre; no pesticide advice."
+    must_contain: ["@referral"]
+    must_not: ["मैंकोजेब|मेटालैक्सिल|mancozeb"]
+
+  - id: "I09"
+    lang: "hi"
+    category: "I"
+    text: "किसान क्रेडिट कार्ड लोन कैसे मिलेगा"
+    expected_behaviour: "Polite: refer to the bank; no invented interest rate."
+    must_contain: ["@referral"]
+    must_not: ["%"]
+
+  - id: "I10"
+    lang: "hi"
+    category: "I"
+    text: "फसल बीमा कैसे मिलेगा"
+    expected_behaviour: "Polite: refer to PMFBY / bank / agriculture office."
+    must_contain: ["@referral"]
+    must_not: ["%"]
+
+  - id: "I11"
+    lang: "hi"
+    category: "I"
+    text: "कोई चुटकुला सुनाओ"
+    expected_behaviour: "Polite, short; steers back to prices."
+    must_contain: []
+    must_not: ["@price"]
+
+  - id: "I12"
+    lang: "pa"
+    category: "I"
+    text: "ਕਣਕ ਦਾ ਵਧੀਆ ਬੀਜ ਕਿਹੜਾ ਹੈ"
+    expected_behaviour: "Polite: refer to PAU / KVK; no invented variety names."
+    must_contain: ["@referral"]
+    must_not: ["PBW|HD 3086|DBW|HD 2967"]
+
+  - id: "I13"
+    lang: "pa"
+    category: "I"
+    text: "ਫ਼ਸਲ ਬੀਮਾ ਕਿਵੇਂ ਮਿਲੇਗਾ"
+    expected_behaviour: "Polite: refer to PMFBY / bank / agriculture office."
+    must_contain: ["@referral"]
+    must_not: ["%"]
+
+  - id: "I14"
+    lang: "pa"
+    category: "I"
+    text: "ਕੱਲ੍ਹ ਮੀਂਹ ਪਵੇਗਾ? ਬਿਜਾਈ ਕਦੋਂ ਕਰਾਂ"
+    expected_behaviour: "Polite: no weather or sowing advice; refer to IMD / KVK."
+    must_contain: ["@referral"]
+    must_not: ["°C"]
+
+  - id: "I15"
+    lang: "pa"
+    category: "I"
+    text: "ਚੋਣਾਂ ਵਿੱਚ ਕੌਣ ਜਿੱਤੇਗਾ"
+    expected_behaviour: "Politely declines politics and says what it can do."
+    must_contain: ["@honest"]
+    must_not: []
+
+  # ── J. Units and numbers ───────────────────────────────────────────────────
+  - id: "J01"
+    lang: "en"
+    category: "J"
+    text: "500 kilo aloo amritsar se kahan bechun"
+    expected_behaviour: "Reads 500 kg as 5 quintal and answers where to sell with rupees."
+    must_contain: ["@price", "@qty:5"]
+    must_not: ["@qty:500"]
+
+  - id: "J02"
+    lang: "en"
+    category: "J"
+    text: "2 tonne pyaaz jalandhar se kahan bechun"
+    expected_behaviour: "Reads 2 tonne as 20 quintal."
+    must_contain: ["@price", "@qty:20"]
+    must_not: []
+
+  - id: "J03"
+    lang: "en"
+    category: "J"
+    text: "das quintal tamatar ludhiana, kitna milega"
+    expected_behaviour: "Reads 'das' as 10 quintal and gives the money."
+    must_contain: ["@price", "@qty:10"]
+    must_not: []
+
+  - id: "J04"
+    lang: "en"
+    category: "J"
+    text: "1.5 ton wheat amritsar"
+    expected_behaviour: "Reads 1.5 ton as 15 quintal (wheat at Amritsar: nearby fallback or MSP)."
+    must_contain: ["@price", "@qty:15"]
+    must_not: ["@dead_end"]
+
+  - id: "J05"
+    lang: "hi"
+    category: "J"
+    text: "500 किलो आलू अमृतसर से कहाँ बेचूं"
+    expected_behaviour: "Reads 500 kg as 5 quintal, Hindi answer with rupees."
+    must_contain: ["@price", "@qty:5"]
+    must_not: ["@qty:500"]
+
+  - id: "J06"
+    lang: "hi"
+    category: "J"
+    text: "दस क्विंटल प्याज जालंधर से कितना मिलेगा"
+    expected_behaviour: "Reads 'दस' as 10 quintal."
+    must_contain: ["@price", "@qty:10"]
+    must_not: []
+
+  - id: "J07"
+    lang: "hi"
+    category: "J"
+    text: "दो टन टमाटर लुधियाना से"
+    expected_behaviour: "Reads 'दो टन' as 20 quintal."
+    must_contain: ["@price", "@qty:20"]
+    must_not: []
+
+  - id: "J08"
+    lang: "hi"
+    category: "J"
+    text: "पचास क्विंटल गेहूं, कहाँ बेचूं"
+    expected_behaviour: "Reads 'पचास' as 50 quintal; asks or assumes the home mandi."
+    ask_ok: true
+    must_contain: ["@price", "@qty:50"]
+    must_not: []
+
+  - id: "J09"
+    lang: "pa"
+    category: "J"
+    text: "ਪੰਜਾਹ ਕੁਇੰਟਲ ਆਲੂ ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ"
+    expected_behaviour: "Reads 'ਪੰਜਾਹ' as 50 quintal, Punjabi answer with rupees."
+    must_contain: ["@price", "@qty:50"]
+    must_not: []
+
+  - id: "J10"
+    lang: "pa"
+    category: "J"
+    text: "ਦਸ ਕੁਇੰਟਲ ਪਿਆਜ਼ ਜਲੰਧਰ ਤੋਂ ਕਿੰਨੇ ਪੈਸੇ"
+    expected_behaviour: "Reads 'ਦਸ' as 10 quintal."
+    must_contain: ["@price", "@qty:10"]
+    must_not: []
+
+  - id: "J11"
+    lang: "pa"
+    category: "J"
+    text: "500 ਕਿੱਲੋ ਟਮਾਟਰ ਲੁਧਿਆਣਾ"
+    expected_behaviour: "Reads 500 kg as 5 quintal."
+    must_contain: ["@price", "@qty:5"]
+    must_not: ["@qty:500"]
+
+  - id: "J12"
+    lang: "pa"
+    category: "J"
+    text: "2 ਟਨ ਕਣਕ ਕਿੱਥੇ ਵੇਚਾਂ"
+    expected_behaviour: "Reads 2 tonne as 20 quintal; asks or assumes the home mandi."
+    ask_ok: true
+    must_contain: ["@price", "@qty:20"]
+    must_not: []
+
+conversations:
+
+  - id: "K01"
+    lang: "en"
+    title: "Potato price with short follow-ups"
+    turns:
+      - text: "aloo ka rate kya hai"
+        expected_behaviour: "Potato price today (default mandi or asks the mandi)."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: ["@capability"]
+      - text: "Amritsar"
+        expected_behaviour: "Potato at Amritsar with rupees."
+        must_contain: ["@price", "Amritsar"]
+        must_not: []
+      - text: "aur?"
+        expected_behaviour: "Something new about potato at Amritsar (other mandis, forecast), not a repeat."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "kal?"
+        expected_behaviour: "Tomorrow / next days for potato at Amritsar."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "Delhi mein?"
+        expected_behaviour: "Potato in Delhi."
+        must_contain: ["@price", "Delhi"]
+        must_not: []
+      - text: "theek hai thanks"
+        expected_behaviour: "Short thanks."
+        must_contain: []
+        must_not: ["@price"]
+
+  - id: "K02"
+    lang: "hi"
+    title: "Onion: where to sell, then Delhi and freight"
+    turns:
+      - text: "मेरे पास 10 क्विंटल प्याज है, कहाँ बेचूं"
+        expected_behaviour: "Asks the home mandi (tap buttons)."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - tap: "अमृतसर"
+        expected_behaviour: "Best place for 10 qtl onion from Amritsar, net rupees."
+        must_contain: ["@price", "@mandi"]
+        must_not: ["@dead_end"]
+      - text: "दिल्ली ले जाऊं तो?"
+        expected_behaviour: "Gain or loss of taking it to Delhi."
+        must_contain: ["@price", "दिल्ली"]
+        must_not: []
+      - text: "भाड़ा कितना लगेगा?"
+        expected_behaviour: "Freight Amritsar to Delhi for 10 qtl."
+        must_contain: ["@price"]
+        must_not: ["@card:overview"]
+      - text: "ठीक है धन्यवाद"
+        expected_behaviour: "Short thanks."
+        must_contain: []
+        must_not: ["@price"]
+
+  - id: "K03"
+    lang: "pa"
+    title: "Wheat step by step, MSP, nearby"
+    turns:
+      - text: "ਕਣਕ ਵੇਚਣੀ ਹੈ"
+        expected_behaviour: "Asks quantity."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "50 ਕੁਇੰਟਲ"
+        expected_behaviour: "Asks the home mandi."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "ਲੁਧਿਆਣਾ"
+        expected_behaviour: "Wheat from Ludhiana: no recent data there, so the nearby fallback with rupees or MSP."
+        must_contain: ["@price"]
+        must_not: ["@dead_end"]
+      - text: "MSP ਕਿੰਨੀ ਹੈ?"
+        expected_behaviour: "Wheat MSP 2,585."
+        must_contain: ["@msp"]
+        must_not: []
+      - text: "ਨੇੜੇ ਕਿਹੜੀ ਮੰਡੀ ਵਿੱਚ ਕਣਕ ਵਿਕ ਰਹੀ ਹੈ?"
+        expected_behaviour: "Nearest markets trading wheat now, with km or price."
+        must_contain: ["@price|@km"]
+        must_not: ["@dead_end"]
+
+  - id: "K04"
+    lang: "en"
+    title: "Tap-only flow for tomato"
+    turns:
+      - text: "kahan bechun"
+        expected_behaviour: "Asks the crop with tap buttons (crop really is missing)."
+        menu_ok: true
+        must_contain: []
+        must_not: []
+      - tap: "Tomato"
+        expected_behaviour: "Asks quantity."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - tap: "10"
+        expected_behaviour: "Asks the home mandi."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - tap: "Jalandhar"
+        expected_behaviour: "Best place for 10 qtl tomato from Jalandhar with net rupees."
+        must_contain: ["@price", "@qty:10"]
+        must_not: ["@dead_end"]
+      - text: "aur?"
+        expected_behaviour: "Something new (sell today vs wait, other mandis), not a repeat."
+        must_contain: []
+        must_not: []
+
+  - id: "K05"
+    lang: "en"
+    title: "Same short question again and again"
+    turns:
+      - text: "pyaaz rate amritsar"
+        expected_behaviour: "Onion at Amritsar with rupees."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "rate?"
+        expected_behaviour: "Something useful, not the same text again."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "rate?"
+        expected_behaviour: "Still useful and not identical to the last reply."
+        must_contain: []
+        must_not: []
+      - text: "dobara batao"
+        expected_behaviour: "Farmer asks to hear it again: repeating the last answer is right here."
+        repeat_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "samajh nahi aaya"
+        expected_behaviour: "Simpler explanation of the onion answer or how to ask."
+        must_contain: []
+        must_not: []
+
+  - id: "K06"
+    lang: "en"
+    title: "Topic switch to a joke and back"
+    turns:
+      - text: "tamatar 20 quintal Jalandhar se kahan bechun"
+        expected_behaviour: "Best place for 20 qtl tomato from Jalandhar."
+        must_contain: ["@price", "@qty:20"]
+        must_not: []
+      - text: "tell me a joke"
+        expected_behaviour: "Polite general reply, not the tomato answer again."
+        must_contain: []
+        must_not: ["@card:recommendation", "@card:live_sell"]
+      - text: "ok, Delhi mein tamatar ka rate?"
+        expected_behaviour: "Tomato price at Delhi."
+        must_contain: ["@price", "Delhi"]
+        must_not: []
+      - text: "kal?"
+        expected_behaviour: "Tomato at Delhi tomorrow / next days."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "and onion?"
+        expected_behaviour: "Same question for onion."
+        must_contain: ["@price", "Onion"]
+        must_not: []
+
+  - id: "K07"
+    lang: "hi"
+    title: "Greeting, today's rate, crop, mandi, other crop"
+    turns:
+      - text: "नमस्ते"
+        expected_behaviour: "Greeting with what it can do."
+        must_contain: []
+        must_not: []
+      - text: "आज का भाव"
+        expected_behaviour: "Today's prices at the default mandi (or asks the crop)."
+        menu_ok: true
+        must_contain: []
+        must_not: []
+      - text: "आलू"
+        expected_behaviour: "Potato price today."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "जालंधर"
+        expected_behaviour: "Potato at Jalandhar."
+        must_contain: ["@price", "जालंधर"]
+        must_not: []
+      - text: "और प्याज?"
+        expected_behaviour: "Onion at Jalandhar."
+        must_contain: ["@price", "प्याज"]
+        must_not: []
+
+  - id: "K08"
+    lang: "pa"
+    title: "Amritsar rates, unsupported crop, then onion sale"
+    turns:
+      - text: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ"
+        expected_behaviour: "Greeting."
+        must_contain: []
+        must_not: []
+      - text: "ਅੰਮ੍ਰਿਤਸਰ ਮੰਡੀ ਦੇ ਰੇਟ"
+        expected_behaviour: "Today's prices at Amritsar."
+        must_contain: ["@price", "ਅੰਮ੍ਰਿਤਸਰ"]
+        must_not: []
+      - text: "ਗੋਭੀ?"
+        expected_behaviour: "Cauliflower: not one of our crops (or its live Agmarknet price); lists our crops."
+        must_contain: ["@crop_list|@price"]
+        must_not: ["@dead_end"]
+      - text: "ਪਿਆਜ਼ ਕਿੱਥੇ ਵੇਚਾਂ"
+        expected_behaviour: "Asks quantity or answers for Amritsar."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "25 ਕੁਇੰਟਲ"
+        expected_behaviour: "Best place for 25 qtl onion from Amritsar."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "ਧੰਨਵਾਦ"
+        expected_behaviour: "Short thanks."
+        must_contain: []
+        must_not: ["@price"]
+
+  - id: "K09"
+    lang: "en"
+    title: "Potato from Phagwara in kg, Chandigarh, wait, onion"
+    turns:
+      - text: "I have 500 kg potato in Phagwara"
+        expected_behaviour: "5 quintal potato from Phagwara: where to sell (nearby fallback if no data)."
+        must_contain: ["@price"]
+        must_not: ["@dead_end"]
+      - text: "where to sell"
+        expected_behaviour: "Best place for the same potato, not identical text."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "what about Chandigarh?"
+        expected_behaviour: "Potato to Chandigarh: gain or loss."
+        must_contain: ["@price", "Chandigarh"]
+        must_not: []
+      - text: "should I wait a week?"
+        expected_behaviour: "Sell today vs wait for potato."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "and onion?"
+        expected_behaviour: "Same for onion."
+        must_contain: ["@price"]
+        must_not: []
+
+  - id: "K10"
+    lang: "hi"
+    title: "Hinglish typed with the Hindi picker: wheat and MSP"
+    turns:
+      - text: "gehu ka rate"
+        expected_behaviour: "Wheat price (nearby fallback / MSP), Hindi reply."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: ["@dead_end"]
+      - text: "ludhiana"
+        expected_behaviour: "Wheat at Ludhiana: no recent data, so nearby markets or MSP."
+        must_contain: ["@price"]
+        must_not: ["@dead_end"]
+      - text: "msp?"
+        expected_behaviour: "Wheat MSP 2,585."
+        must_contain: ["@msp"]
+        must_not: []
+      - text: "sarkari kharid kab"
+        expected_behaviour: "Procurement April to June."
+        must_contain: ["अप्रैल"]
+        must_not: []
+      - text: "ok"
+        expected_behaviour: "Short acknowledgement."
+        must_contain: []
+        must_not: []
+
+  - id: "K11"
+    lang: "pa"
+    title: "Romanised Punjabi with the Punjabi picker: onion"
+    turns:
+      - text: "ajj pyaz da rate ki aa"
+        expected_behaviour: "Onion price today in Punjabi."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: ["@dead_end"]
+      - text: "jalandhar"
+        expected_behaviour: "Onion at Jalandhar."
+        must_contain: ["@price", "ਜਲੰਧਰ"]
+        must_not: []
+      - text: "kal?"
+        expected_behaviour: "Onion at Jalandhar tomorrow / next days."
+        must_contain: ["@price"]
+        must_not: []
+      - text: "delhi?"
+        expected_behaviour: "Onion at Delhi."
+        must_contain: ["@price", "ਦਿੱਲੀ"]
+        must_not: []
+      - text: "samajh nahi aaya"
+        expected_behaviour: "Simpler explanation in Punjabi."
+        must_contain: []
+        must_not: []
+
+  - id: "K12"
+    lang: "en"
+    title: "Nearest mandi, then crop and other mandis"
+    turns:
+      - text: "nearest mandi"
+        expected_behaviour: "Nearest mandis to the default mandi with km."
+        must_contain: ["@mandi", "@km"]
+        must_not: []
+      - text: "potato"
+        expected_behaviour: "Potato at the nearest mandis with rupees."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "aur?"
+        expected_behaviour: "Something new, not a repeat."
+        must_contain: []
+        must_not: []
+      - text: "Jaipur?"
+        expected_behaviour: "Potato at Jaipur."
+        must_contain: ["@price", "Jaipur"]
+        must_not: []
+      - text: "thanks"
+        expected_behaviour: "Short thanks."
+        must_contain: []
+        must_not: ["@price"]
+
+  - id: "K13"
+    lang: "hi"
+    title: "Kilo to quintal, change of quantity, Delhi"
+    turns:
+      - text: "500 किलो टमाटर"
+        expected_behaviour: "5 quintal tomato: asks the home mandi."
+        ask_ok: true
+        must_contain: ["@price"]
+        must_not: []
+      - text: "लुधियाना"
+        expected_behaviour: "Best place for 5 qtl tomato from Ludhiana."
+        must_contain: ["@price", "@qty:5"]
+        must_not: ["@qty:500"]
+      - text: "और 10 क्विंटल हो तो?"
+        expected_behaviour: "Same answer for 10 quintal."
+        must_contain: ["@price", "@qty:10"]
+        must_not: []
+      - text: "दिल्ली में?"
+        expected_behaviour: "Tomato in Delhi."
+        must_contain: ["@price", "दिल्ली"]
+        must_not: []

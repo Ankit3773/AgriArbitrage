@@ -7,8 +7,11 @@ Interactive conversation for AgriBot (phase 7), in front of every provider
   * Slot-filling: a where-to-sell / profit / cost question needs crop, quantity and
     origin mandi. If one is missing, the bot asks for ONE item at a time and returns
     tap-button "options" (crops with icons, 5/10/25/50 quintal + "other", supported
-    origin mandis only). Other crop questions (today's price, forecast, best time) only
-    need the crop. The open question travels as "pending" (client -> server -> client),
+    origin mandis only). "When to sell?" only needs the crop. The crop menu is shown ONLY
+    for these intents, and only when the farmer asked one of them (a keyword matched):
+    every other or unknown question ("which crops are sold in Amritsar?", "aaj ke rates",
+    MSP, greetings, off-topic) goes to the providers (Gemini -> Groq -> offline) instead.
+    The open question travels as "pending" (client -> server -> client),
     so a tap or a typed answer ("25", "Ludhiana", "ਕਣਕ") continues the flow.
   * Follow-up chips: 2-3 contextual next questions after every answer, in the reply
     language, worded so that the offline parser understands them.
@@ -27,8 +30,10 @@ from lang_data import UI_STRINGS, norm_lang, t
 
 # Intents that need crop + quantity + origin mandi before answering.
 SLOT_INTENTS = ("where_to_sell", "profit", "mandi_profit", "cost")
-# Intents that need at least the crop.
-CROP_INTENTS = SLOT_INTENTS + ("best_time", "forecast", "live_price")
+# Intents that ask for a missing crop with the crop menu (only when the farmer asked one of them).
+ASK_CROP_INTENTS = SLOT_INTENTS + ("best_time",)
+# Intents that can be pending (validated when the browser sends the open question back).
+CROP_INTENTS = SLOT_INTENTS + ("best_time", "forecast", "live_price", "nearby")
 QTY_CHOICES = (5, 10, 25, 50)
 CROP_ICONS = {"Potato": "🥔", "Onion": "🧅", "Tomato": "🍅", "Wheat": "🌾"}
 MAX_QTY = 100000
@@ -135,13 +140,21 @@ def resolve(message: str, history: list | None, lang: str, pending=None) -> dict
         return out
 
     ask = None
-    if not crop and (intent in CROP_INTENTS):
+    # "Profit if I buy at 1800 and sell at 2200?": the farmer's own prices give a per-quintal
+    # answer, so quantity is optional there (the origin is still asked: it sets the distance).
+    prices_given = intent == "profit" and len(offline_bot.parse_prices(base_text)) >= 2
+    if not crop and intent in ASK_CROP_INTENTS and (matched or continuing):
         ask = "crop"
     elif crop and intent in SLOT_INTENTS:
-        if not qty:
+        if not qty and not prices_given:
             ask = "quantity"
         elif not origin:
             ask = "origin"
+    elif crop and intent == "nearby" and not origin:
+        ask = "origin"  # "nearest mandi" is measured from the farmer's own mandi
+
+    if ask == "quantity" and _fallback_now(intent, crop, qty, origin, base_text):
+        ask = None  # no current data at that mandi: the nearby chain answers now (quantity only adds totals)
 
     if ask:
         crop_name = local_name(crop, lang) if crop else ""
@@ -159,10 +172,23 @@ def resolve(message: str, history: list | None, lang: str, pending=None) -> dict
         return out
 
     if continuing:
-        phrase = _phrase(crop, qty if intent in SLOT_INTENTS else None,
-                         origin if intent in SLOT_INTENTS else None, lang)
+        phrase = _phrase(crop, qty if intent in SLOT_INTENTS + ("nearby",) else None,
+                         origin if intent in SLOT_INTENTS + ("nearby",) else None, lang)
         out["message"] = (base_text + " " + phrase).strip()[:700]
     return out
+
+
+def _fallback_now(intent, crop, qty, origin, text) -> bool:
+    """True when the crop has no current data at the farmer's (named or known) mandi."""
+    try:
+        import nearest_mandi
+        from chat_scope import find_mandis
+        if not (origin or find_mandis(text)):
+            return False
+        p = {"crop": crop, "intent": intent, "origin_mandi": origin, "quantity_qtl": qty}
+        return bool(nearest_mandi.fallback_center(p, text))
+    except Exception:
+        return False
 
 
 # ── Follow-up chips ──────────────────────────────────────────────────────────
@@ -203,6 +229,18 @@ def followups(intent: str | None, lang: str, card: dict | None = None, tool_resu
     else:
         cost_chip = chip("fu_cost", mandi=local_name(cost_m, lang))
 
+    nearby = _nearby_result(tool_results)
+    if nearby:
+        return _nearby_chips(nearby, lang, chip)
+    if intent == "msp":
+        return [chip("fu_where_crop", crop=local_name("Wheat", lang)),
+                chip("fu_today_crop", crop=local_name("Wheat", lang)),
+                chip("fu_prices_in", mandi=local_name(SUPPORTED_BUY_MANDIS[0], lang))]
+    overview = _overview_result(tool_results)
+    if overview or intent == "mandi_overview":
+        return _overview_chips(overview, lang, chip)
+    if intent == "nearby":  # "nearest mandi?" without a crop: pick the crop
+        return [chip("fu_nearby_crop", crop=local_name(c, lang)) for c in SUPPORTED_CROPS[:3]]
     if intent in ("where_to_sell", "mandi_profit", "profit", "cost"):
         chips = [chip("fu_wait"), cost_chip, chip("fu_today")]
     elif intent == "best_time":
@@ -217,3 +255,53 @@ def followups(intent: str | None, lang: str, card: dict | None = None, tool_resu
         chips = [chip("fu_where_crop", crop=local_name(SUPPORTED_CROPS[0], lang)),
                  chip("fu_today_crop", crop=local_name(SUPPORTED_CROPS[1 % len(SUPPORTED_CROPS)], lang))]
     return chips[:3]
+
+
+def _nearby_result(tool_results):
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if tr.get("tool") == "get_nearby_options" and isinstance(res, dict) and "error" not in res:
+            return res
+    return None
+
+
+def _nearby_chips(res: dict, lang: str, chip) -> list:
+    """Chips after a fallback answer: each one leads to an answer that has data (never a dead end)."""
+    crop = res["crop"]
+    cn = local_name(crop, lang)
+    chips = []
+    if res.get("nothing"):
+        # tap button for the nearest thing that has data: another crop at the same mandi
+        near = res.get("nearest_any")
+        if near:
+            chips.append(chip("fu_price_in", crop=cn, mandi=local_name(near["mandi"], lang)))
+        for c in res.get("alternatives") or []:
+            chips.append(chip("fu_where_from", crop=local_name(c, lang), mandi=local_name(res["mandi"], lang)))
+        chips.append(chip("fu_today_crop", crop=cn))
+        return chips[:3]
+    best = res.get("best")
+    if best:
+        chips.append(chip("fu_price_in", crop=cn, mandi=local_name(best["mandi"], lang)))
+    chips.append(chip("fu_today_crop", crop=cn))
+    other = next((c for c in SUPPORTED_CROPS if c != crop), None)
+    if other:
+        chips.append(chip("fu_nearby_crop", crop=local_name(other, lang)))
+    return chips[:3]
+
+
+def _overview_result(tool_results):
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if tr.get("tool") == "get_mandi_overview" and isinstance(res, dict) and "error" not in res:
+            return res
+    return None
+
+
+def _overview_chips(res: dict | None, lang: str, chip) -> list:
+    """After a mandi overview: "Where to sell <top crop>?" and "Today's prices in <another mandi>"."""
+    mandi = (res or {}).get("mandi") or SUPPORTED_BUY_MANDIS[0]
+    top = (res or {}).get("top_crop") or SUPPORTED_CROPS[1 % len(SUPPORTED_CROPS)]
+    other = "Ludhiana" if mandi != "Ludhiana" else "Jalandhar"
+    if other not in SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS:
+        other = next(m for m in SUPPORTED_BUY_MANDIS if m != mandi)
+    return [chip("fu_where_crop", crop=local_name(top, lang)), chip("fu_prices_in", mandi=local_name(other, lang))]

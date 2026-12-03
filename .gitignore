@@ -4,8 +4,18 @@ __pycache__/
 *.pyc
 data/
 results/
+!tests/fixtures/results/
 *.egg-info/
 .DS_Store
+.env.*
+!.env.example
+venv/
+env/
+node_modules/
+.pytest_cache/
+.claude/settings.local.json
+*.pkl
+*.joblib
 
 # Claude Code files (kept local only)
 CLAUDE.md

@@ -303,6 +303,63 @@ the reply wording is template-based instead of LLM-written.
 - Only 4 crops and 7 mandis are covered, because the pipeline only has data for those.
 - LLM wording can vary between runs; the numbers cannot, because they come from the tools.
 
+## 📡 Running on REAL Agmarknet history (branch `model-v2`)
+
+The original `main.py` uses `data_loader.py`, which only gets *today's* prices from the API, so in practice it
+runs on synthetic fallback data. The real-data path below uses three years of real daily mandi prices instead.
+No teammate file is modified; the same modules are imported and called.
+
+**Source:** data.gov.in resource `35985678-0d79-46b4-9ed6-6f13308a1d24`, "Variety-wise Daily Market Prices Data
+of Commodity" (DMI, Ministry of Agriculture & Farmers Welfare), Government Open Data License – India.
+It covers 2023-01-01 to 2026-11-28 for our crops and mandis. It has **no arrivals column**.
+
+```bash
+python3 historical_data.py   # once: fetch + clean -> data/processed/real_history.csv (needs DATA_GOV_API_KEY)
+python3 main_real.py         # real-data pipeline -> results/ (same files main.py writes)
+python3 dashboard.py         # badge shows "Real Data", the chat drops all "demo data" labels
+python3 main.py              # synthetic / data_loader pipeline, unchanged (fallback)
+```
+
+| File | What it does |
+|---|---|
+| `historical_data.py` | Fetches per crop, state, district and year. Cleans the data: modal price only, placeholder (< Rs 50) and min/max-inconsistent rows dropped, rolling-median outliers removed, markets mapped with `data_loader._match_canonical_mandi`, one row per date-crop-mandi. |
+| `real_pipeline.py` | Converts the history to the `get_price_data()` schema with `data_source="real"`. Each series is made daily, with forward-fill for gaps of at most 3 days only. Arrivals are set to 0 on every row, so that feature is constant and neutral. Applies the exclusion rule. |
+| `main_real.py` | Weather merge, then modules 1, 2, 5, 3, 4 in `main.py` order. Writes `results/progress_summary.txt` with `Data source : real`, the date range and the exclusions. |
+| `model_v2.py`, `compare_models.py` | Experimental pooled delta model. Compared with the current models on the same test rows: `results/v2_comparison.csv`. |
+
+**Exclusion rule:** a crop-mandi series is dropped if it has fewer than 365 days of real prices, or more than
+40% of days missing since 2024-01-01. Dropped series are never filled with synthetic data. The reasons are in
+`results/real_data_exclusions.csv`, and the chat answers honestly in en/hi/pa, for example: "Not enough real
+Agmarknet data for Wheat at Amritsar ... Wheat is supported at Delhi and Jaipur."
+
+| Excluded | Why |
+|---|---|
+| Phagwara (Potato, Onion, Tomato) | Phagwara APMC appears in the data only from 2025-11-01 (about 300 days, about 70% missing) |
+| Wheat at Amritsar, Jalandhar, Ludhiana | Punjab wheat trades only in Apr–May at procurement prices (116–158 days, about 90% missing) |
+| Wheat at Phagwara, Chandigarh | No wheat rows at all |
+
+The pipeline keeps 20 series: 3 vegetables at 6 mandis, plus Wheat at Delhi and Jaipur.
+
+**Real-data accuracy (current models vs Naive "price stays the same").** These are means over the 20 series on
+the chronological 20% test split, from `results/table_model_comparison_by_horizon.csv`:
+
+| Horizon | Naive RMSE / MAE / MAPE | Best tuned (Ridge) RMSE / MAE / MAPE |
+|---|---|---|
+| 1 day | 256 / 151 / 9.97% | 228 / 155 / 10.60% |
+| 3 days | 308 / 200 / 12.93% | 273 / 196 / 13.63% |
+| 7 days | 315 / 206 / 12.77% | 315 / 231 / 16.53% |
+
+Honest reading: on real prices the models cut the big misses (RMSE) at 1 and 3 days. They do **not** beat Naive
+on the typical miss (MAE / MAPE), and at 7 days they are no better than Naive at all. One reason is that many
+Agmarknet reports repeat the previous price: 20–40% of rows at some Punjab mandis. Those repeats make Naive hard
+to beat. The synthetic-data numbers (MAPE about 3%) do not carry over to real data.
+
+Known gaps:
+- The dashboard's "Records" counter still counts `data/processed/prices_all.csv` (synthetic). That code is in
+  `/api/summary`, outside the chat panel, so it was left unchanged.
+- The live "sell today" feed is empty early in the morning, before mandis report. At those times the chat
+  falls back to the model's prediction.
+
 ## 👨‍💻 Author
 
 **Nitin Sheshma**

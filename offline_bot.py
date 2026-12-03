@@ -28,7 +28,8 @@ DISCLAIMER = t("en", "disclaimer")
 _INTENTS = [
     ("model_info", ["accurate", "accuracy", "reliable", "trust", "model", "rmse", "r2",
                     "how good", "sahi", "सटीक", "भरोसा", "ਸਹੀ", "ਭਰੋਸਾ"]),
-    ("best_time",  ["when", "best time", "kab", "wait", "hold", "store", "कब", "रुक", "ਕਦੋਂ", "ਰੁਕ"]),
+    ("best_time",  ["when", "best time", "kab", "wait", "hold", "store", "ruk", "intezar", "intzar",
+                    "कब", "रुक", "इंतज़ार", "इंतजार", "ਕਦੋਂ", "ਰੁਕ", "ਉਡੀਕ"]),
     ("cost",       ["cost", "kharcha", "kharch", "expense", "खर्च", "ਖਰਚ", "ਖ਼ਰਚ"]),
     ("profit",     ["profit", "munafa", "munafa", "fayda", "faida", "labh", "kamai", "earn",
                     "मुनाफा", "मुनाफ़ा", "फायदा", "फ़ायदा", "लाभ", "कमाई", "ਮੁਨਾਫ਼ਾ", "ਮੁਨਾਫਾ", "ਫ਼ਾਇਦਾ", "ਫਾਇਦਾ", "ਕਮਾਈ"]),
@@ -46,7 +47,8 @@ _PRICE_WORDS = ["price", "rate", "bhav", "bhaav", "bhaw", "daam", "dam", "mandi 
                 "भाव", "दाम", "रेट", "कीमत", "ਭਾਅ", "ਰੇਟ", "ਕੀਮਤ"]
 
 _QTY_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ)(?![a-z])"
+    r"(\d+(?:\.\d+)?)\s*(quintals?|qtls?|qtl|q|kwintal|quintal|क्विंटल|ਕੁਇੰਟਲ|tonnes?|tons?|टन|ਟਨ"
+    r"|kgs?|kilos?|kilograms?|किलोग्राम|ਕਿਲੋਗ੍ਰਾਮ|किलो|ਕਿਲੋ)(?![a-z]|मी|ਮੀ)"  # not "किलोमीटर"/"ਕਿਲੋਮੀਟਰ" (km)
 )
 _NUM_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
 
@@ -67,12 +69,38 @@ def detect_intent(text: str, explicit: bool = False):
     when no keyword was found and "where_to_sell" is only the default (e.g. "aur Delhi mein?").
     """
     t = normalize_text(text)
+
+    def found(intent):
+        return (intent, True) if explicit else intent
+
+    try:  # "nearest / nearby / aas paas / najdeek / ਨੇੜੇ mandi" beats every other keyword
+        from nearest_mandi import asks_nearby
+        if asks_nearby(text):
+            return found("nearby")
+    except ImportError:  # pragma: no cover
+        pass
+    try:  # questions that need no crop: never answered with the crop menu (general_chat.py, mandi_overview.py)
+        import general_chat
+        import mandi_overview
+        named_crop = bool(find_crops(text))
+        if general_chat.asks_msp(text):
+            return found("msp")
+        if not named_crop and mandi_overview.asks_overview(text):
+            return found("mandi_overview")
+        if named_crop and mandi_overview.asks_costly(text):
+            return found("live_price")  # "is onion costly today?" ("costly" is not "cost")
+    except ImportError:  # pragma: no cover
+        named_crop = True
     for intent, words in _INTENTS:
         # "today's price" beats the generic price forecast; profit/timing/accuracy questions stay as they are.
         if intent == "forecast" and _is_live_price(t):
-            return ("live_price", True) if explicit else "live_price"
+            return found("live_price")
         if any(_has(t, w) for w in words):
-            return (intent, True) if explicit else intent
+            return found(intent)
+    if not named_crop and not find_mandis(text):
+        kind = general_chat.kind_of(text)
+        if kind:
+            return found(kind)
     return ("where_to_sell", False) if explicit else "where_to_sell"
 
 
@@ -85,6 +113,8 @@ def parse_quantity(text: str):
     qty = float(m.group(1))
     if m.group(2).startswith(("ton", "टन", "ਟਨ")):
         qty *= 10
+    elif m.group(2).startswith(("kg", "kilo", "किलो", "ਕਿਲੋ")):
+        qty = round(qty / 100, 2)  # 1 quintal = 100 kg
     return qty
 
 
@@ -103,14 +133,47 @@ def parse_prices(text: str) -> list:
     return out
 
 
-def _from_history(history, fn):
-    """Latest non-empty fn(user text) from earlier user turns, or None."""
+_HELP_SAMPLES = None
+
+
+def _is_help_text(text: str) -> bool:
+    """True for the bot's help / scope / capability replies, which name sample crops, mandis and quantities."""
+    global _HELP_SAMPLES
+    if _HELP_SAMPLES is None:
+        from lang_data import LANGS
+        _HELP_SAMPLES = [t(lg, "help").split("\n")[-1] for lg in LANGS]
+    if any(s in text for s in _HELP_SAMPLES):
+        return True
+    try:
+        from general_chat import is_capability_text
+        return is_capability_text(text)
+    except ImportError:  # pragma: no cover
+        return False
+
+
+def _from_history(history, fn, assistant_fn=None):
+    """
+    Latest non-empty value from earlier turns, or None: fn(user text), or, when given,
+    assistant_fn(bot reply). Bot replies repeat the slots the farmer answered with a bare tap or
+    number ("10", "📍 Amritsar"), and the browser only sends the last 10 messages, so the farmer's
+    first question may already be gone.
+    """
     for h in reversed(history or []):
+        text = h.get("content", "") or ""
         if h.get("role") == "user":
-            v = fn(h.get("content", ""))
-            if v:
-                return v
+            v = fn(text)
+        elif assistant_fn is not None and h.get("role") == "assistant" and not _is_help_text(text):
+            v = assistant_fn(text)
+        else:
+            continue
+        if v:
+            return v
     return None
+
+
+def _one(found: list):
+    """The single item of a list, else None (a reply listing several crops/mandis says nothing about this one)."""
+    return found if len(found) == 1 else None
 
 
 def parse(message: str, history: list | None = None, lang: str = "en", override: dict | None = None) -> dict:
@@ -123,18 +186,30 @@ def parse(message: str, history: list | None = None, lang: str = "en", override:
     crops = find_crops(message)
     mandis = find_mandis(message)
     if not crops and history:
-        crops = _from_history(history, find_crops) or []
+        crops = _from_history(history, find_crops, lambda txt: _one(find_crops(txt))) or []
+
+    def _origin(txt):
+        return next((m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS), None)
+
     origin = next((m for m in mandis if m in SUPPORTED_BUY_MANDIS), None)
     if origin is None and history:
         origin = _from_history(
-            history, lambda txt: next((m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS), None))
+            history, _origin,
+            lambda txt: (_one([m for m in find_mandis(txt) if m in SUPPORTED_BUY_MANDIS]) or [None])[0])
     sell = next((m for m in mandis if m in SUPPORTED_SELL_MANDIS), None)
     qty = parse_quantity(message)
     if qty is None and history:
-        qty = _from_history(history, parse_quantity)
+        qty = _from_history(history, parse_quantity, parse_quantity)
     intent, matched = detect_intent(message, explicit=True)
     if not matched and sell:
         intent = "mandi_profit"  # "aur Delhi mein?": numbers for that one mandi
+    if not crops and (intent in ("forecast", "live_price") or (not matched and mandis)):
+        intent = "mandi_overview"  # "price in Amritsar?" / "Amritsar?" with no crop anywhere: all crops there
+    elif (not matched and not mandis and parse_quantity(message) is None and not find_crops(message)
+          and not override):
+        # No keyword and no crop / mandi / quantity of its own ("tell me a joke", "ok", "hmm"): a general
+        # message, not a repeat of the last where-to-sell question with the crop from history.
+        intent = "general"
     p = {
         "crop": crops[0] if crops else None,
         "quantity_qtl": qty,
@@ -219,6 +294,10 @@ def _where_to_sell(p, tools, results):
         lines.append(t(L, "assume_origin", origin=_n(origin, L)))
     lines.append(t(L, "head_from", crop=_n(p["crop"], L), origin=_n(origin, L),
                    qty=f" ({_qty_txt(qty, L)})" if qty else ""))
+    from chat_cards import local_sale
+    local = local_sale(res)
+    if local:
+        return _footer(lines + _local_lines(local, opts, qty, L), L)
     lines.append(t(L, "best_line", mandi=_n(best["sell_at"], L),
                    price=_money(best["forecast_price_rs_qtl"]), buy=_money(best["buy_price_rs_qtl"]),
                    km=best["distance_km"], days=_days(best["days_held"], L),
@@ -226,8 +305,6 @@ def _where_to_sell(p, tools, results):
                    profit=_money(abs(best["net_profit_per_qtl"]))))
     if qty:
         lines.append(_total_line(best["net_profit_per_qtl"], qty, L))
-    if best["net_profit_per_qtl"] < 0:
-        lines.append(t(L, "all_loss"))
     if len(opts) > 1:
         lines.append(t(L, "other_mandis"))
         for o in opts[1:]:
@@ -242,6 +319,37 @@ def _where_to_sell(p, tools, results):
                 if bt.get("best_sell_date") else "")
         lines.append(t(L, "best_time_short", advice=translate_advice(bt["advice"], L), when=when))
     return _footer(lines, L)
+
+
+def _local_lines(local, opts, qty, L) -> list:
+    """
+    Every trip loses money after costs: lead with "sell locally" at the origin's latest price,
+    then show how much less each mandi would give (all numbers from the recommendation result).
+    """
+    origin = _n(local["mandi"], L)
+    lines = [t(L, "local_best", origin=origin, price=_money(local["price_rs_qtl"]))]
+    if qty:
+        lines.append(t(L, "local_total", qty=_qty_txt(qty, L), amt=_money(round(local["price_rs_qtl"] * qty, 2))))
+    lines.append(t(L, "local_vs_head", origin=origin))
+    for o in opts:
+        lines.append("- " + t(L, "local_vs_line", mandi=_n(o["sell_at"], L), price=_money(o["forecast_price_rs_qtl"]),
+                              km=o["distance_km"], days=_days(o["days_held"], L),
+                              amt=_money(abs(o["net_profit_per_qtl"]))))
+    if qty:
+        trip = local["best_trip"]
+        lines.append(t(L, "local_vs_total", mandi=_n(trip["sell_at"], L), qty=_qty_txt(qty, L),
+                       amt=_money(abs(round(float(trip["net_profit_per_qtl"]) * qty, 2)))))
+    return lines
+
+
+def _local_note(origin, buy_price, net, L) -> list:
+    """One line for a single route that loses money: selling at the origin gives more."""
+    try:
+        if float(net) < 0 and float(buy_price) > 0:
+            return [t(L, "local_note", origin=_n(origin, L), price=_money(buy_price))]
+    except (TypeError, ValueError):
+        pass
+    return []
 
 
 def _sell_today(p, tools, results):
@@ -281,6 +389,7 @@ def _sell_today(p, tools, results):
                    lo=_money(best["range_min_rs_qtl"]), hi=_money(best["range_max_rs_qtl"]),
                    km=best["distance_km"], transport=_money(best["transport_cost"]),
                    fee=_money(best["mandi_fee"]), loading=_money(best["loading_cost"]),
+                   spoil=_money(best.get("spoilage_cost", 0)),
                    net=_money(best["net_per_qtl"])))
     if qty:
         lines.append(t(L, "ls_total", qty=_qty_txt(qty, L), amt=_money(best["total_net_rs"])))
@@ -295,7 +404,10 @@ def _sell_today(p, tools, results):
     if res.get("mandis_not_reached"):
         lines.append(t(L, "ls_unreached", names=", ".join(_n(m, L) for m in res["mandis_not_reached"])))
     pred = res.get("prediction")
-    if pred:
+    if pred and pred.get("sell_local"):
+        label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
+        lines.append(t(L, "ls_pred_local", label=label, origin=_n(origin, L)))
+    elif pred:
         label = t(L, "pred_label_demo" if pred.get("data_source") == "synthetic" else "pred_label")
         lines.append(t(L, "ls_pred", label=label, mandi=_n(pred["sell_at"], L),
                        price=_money(pred["forecast_price_rs_qtl"]), days=_days(pred["days_ahead"], L)))
@@ -303,7 +415,8 @@ def _sell_today(p, tools, results):
         items = ", ".join(t(L, "ls_gap_item", mandi=_n(g["mandi"], L), pred=_money(g["predicted_price_rs_qtl"]),
                             live=_money(g["live_price_rs_qtl"]), gap=f"{g['gap_pct']:+g}")
                           for g in res["big_gap_mandis"])
-        lines.append(t(L, "ls_gap", items=items))
+        from chat_scope import gap_key
+        lines.append(t(L, gap_key(), items=items))
     lines.append(t(L, "ls_footer"))
     return "\n".join(lines)
 
@@ -322,6 +435,24 @@ def _best_time(p, tools, results):
         lines.append(t(L, "assume_origin", origin=_n(origin, L)))
     lines.append(t(L, "bt_head", crop=_n(p["crop"], L), origin=_n(origin, L),
                    advice=translate_advice(bt["advice"], L)))
+    from chat_cards import local_sale
+    local = local_sale(res)
+    try:
+        bt_loss = float(bt.get("expected_profit")) < 0
+    except (TypeError, ValueError):
+        bt_loss = False
+    if local or bt_loss:
+        # No day and no mandi beats selling at the origin now: say so instead of "Delhi, -₹557".
+        price = local["price_rs_qtl"] if local else None
+        if price is None:
+            price = next((o["buy_price_rs_qtl"] for o in res.get("options", [])), None)
+        if price:
+            lines.append(t(L, "local_time", origin=_n(origin, L), price=_money(price)))
+            if p["quantity_qtl"]:
+                lines.append(t(L, "local_total", qty=_qty_txt(p["quantity_qtl"], L),
+                               amt=_money(round(float(price) * p["quantity_qtl"], 2))))
+            lines += _timing(p, origin, tools, results)
+            return _footer(lines, L)
     if bt.get("best_sell_date"):
         lines.append(t(L, "bt_date", date=bt["best_sell_date"], mandi=_n(bt.get("best_sell_mandi", ""), L)))
     if bt.get("expected_profit") not in (None, ""):
@@ -387,6 +518,7 @@ def _cost(p, tools, results):
     lines.append(t(L, "pc_net", pword_cap=pword[:1].upper() + pword[1:], amt=_money(abs(res["net_profit_per_qtl"]))))
     if p["quantity_qtl"]:
         lines.append(_total_line(res["net_profit_per_qtl"], p["quantity_qtl"], L))
+    lines += _local_note(origin, opt["buy_price_rs_qtl"], res["net_profit_per_qtl"], L)
     return _footer(lines, L)
 
 
@@ -468,6 +600,7 @@ def _profit_for_mandi(p, tools, results):
                    profit=_money(abs(opt["net_profit_per_qtl"]))))
     if p["quantity_qtl"]:
         lines.append(_total_line(opt["net_profit_per_qtl"], p["quantity_qtl"], L))
+    lines += _local_note(origin, opt["buy_price_rs_qtl"], opt["net_profit_per_qtl"], L)
     return _footer(lines, L)
 
 
@@ -489,7 +622,11 @@ def _model_info(p, tools, results):
         t(L, "model_r2", r2=res["r2_score"]),
     ]
     if res.get("mape_pct") not in (None, "", "N/A"):
-        lines.append(t(L, "model_mape", p=res["mape_pct"]))
+        try:
+            mape = f"{float(res['mape_pct']):.1f}"
+        except (TypeError, ValueError):
+            mape = res["mape_pct"]
+        lines.append(t(L, "model_mape", p=mape))
     if res.get("pick_accuracy_pct") not in (None, "", "N/A"):
         lines.append(t(L, "model_pick", p=res["pick_accuracy_pct"]))
     return _footer(lines, L)
@@ -545,6 +682,27 @@ def _live_price(p, tools, results):
     return "\n".join(lines)
 
 
+def overview_mandi(message: str, history: list | None) -> str:
+    """Mandi for a mandi-overview question: named in the message, else from the conversation, else Amritsar."""
+    named = find_mandis(message)
+    if named:
+        return named[0]
+    m = _from_history(history, lambda txt: (find_mandis(txt) or [None])[0],
+                      lambda txt: (_one(find_mandis(txt)) or [None])[0])
+    return m or DEFAULT_BUY_MANDI
+
+
+def _overview(p, message, history, tools, results):
+    """All crops at one mandi with price, date and source (mandi_overview.py)."""
+    import mandi_overview
+    mandi = overview_mandi(message, history)
+    res = mandi_overview.tool_get_mandi_overview(mandi)
+    tools.append("get_mandi_overview")
+    results.append({"tool": "get_mandi_overview", "args": {"mandi": mandi}, "result": res})
+    focus = "costly" if mandi_overview.asks_costly(message) else None
+    return mandi_overview.build_reply(res, p["lang"], focus)
+
+
 _HANDLERS = {
     "live_price": _live_price,
     "mandi_profit": _profit_for_mandi,
@@ -571,13 +729,36 @@ def answer(message: str, history: list | None = None, lang: str = "en", override
         return {"reply": scoped, "tools_used": [], "tool_results": [], "parsed": {}}
 
     p = parse(message, history, lang, override)
-    if p["intent"] == "model_info":
+    intent = p["intent"]
+    if intent == "model_info":
         reply = _model_info(p, tools, results)
+    elif intent == "mandi_overview":
+        reply = _overview(p, message, history, tools, results)
+    elif intent == "msp":
+        import general_chat
+        reply = general_chat.msp_reply((find_crops(message) or [None])[0], lang)
+    elif intent in ("greeting", "thanks", "help_me", "general"):
+        import general_chat
+        reply, _ = general_chat.capability_reply(intent, lang, history)
+    elif intent == "nearby" and not p["crop"]:
+        import general_chat
+        center = next((m for m in find_mandis(message) if m in SUPPORTED_BUY_MANDIS), None)
+        reply = general_chat.nearest_no_crop_reply(center or p["origin_mandi"] or DEFAULT_BUY_MANDI, lang)
     elif not p["crop"]:
-        reply = _help_reply(lang)
+        # Greeting, thanks, "what can you do?", off-topic or unclear: what AgriBot can do + 3 examples.
+        import general_chat
+        kind = intent if intent in general_chat.GENERAL_INTENTS else "general"
+        reply, _ = general_chat.capability_reply(kind, lang, history)
     else:
         try:
-            reply = _HANDLERS[p["intent"]](p, tools, results)
+            # No current data for the crop at the farmer's mandi, or "nearest mandi?": walk the
+            # fallback chain (nearest_mandi.py) instead of dead-ending on "no data".
+            import nearest_mandi
+            center = nearest_mandi.fallback_center(p, message)
+            if center:
+                reply = nearest_mandi.answer(p, center, history, tools, results)
+            else:
+                reply = _HANDLERS[p["intent"]](p, tools, results)
         except Exception as e:  # never let the offline bot crash the chat
             import logging
             logging.exception(f"offline_bot handler failed: {e}")
