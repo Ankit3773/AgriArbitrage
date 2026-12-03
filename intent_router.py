@@ -312,8 +312,7 @@ def classify(message: str, e: dict | None = None):
         return "mandi_info", "phone"
     if _any(low, MANDI_TIMING) and _says_mandi(low, {"mandis": []}):
         return "mandi_info", "timing"
-    if (_any(low, MANDI_LIST) and _says_mandi(low, {"mandis": []}) and not _any(low, CROP_GENERIC)
-            and not mandi_overview.asks_overview(message)):
+    if _any(low, MANDI_LIST) and _says_mandi(low, {"mandis": []}) and not _any(low, CROP_GENERIC):
         return "mandi_info", "list"
     if mandi_overview.asks_costly(message):
         return ("price_today", None) if e["crop"] else ("mandi_overview", "costly")
