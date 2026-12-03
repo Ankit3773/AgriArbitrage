@@ -98,3 +98,4 @@ load, so the nearby totals scale linearly with quantity.
 17. market tools: any-commodity price, compare mandis, trend in simple words, mandi info, compare / trend cards (tests/test_market_tools.py)
 18. selling advice: one recommendation with the amount, vehicle tiers, sell or wait with the model error, split sale, transport quote, rain alert, sale card (tests/test_sell_advisor.py)
 19. official facts: MSP only from the saved statement (`msp_official.json`), procurement season with source, Kisan Call Centre referral for out-of-scope questions, honest arhtiya commission (tests/test_msp_info.py)
+20. pre-demo review (2026-12-04): a feed price from an earlier day is "last reported", not "today" (tests/test_today_label.py); an LLM reply with letters from another script falls back to the offline answer; malformed history entries are skipped; welcome line names Agmarknet + the price model; DEMO_SCRIPT forecast error = tuned Ridge MAPE 13.6%

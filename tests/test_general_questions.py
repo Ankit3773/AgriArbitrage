@@ -354,3 +354,12 @@ def test_off_topic_after_a_crop_question_is_not_answered_as_that_question(real_r
         assert len(r["followups"]) == 3
     r = ask("And in Delhi?", "en", h)                        # a real follow-up still uses the context
     assert r["tools_used"]
+
+
+def test_gemini_reply_with_letters_from_another_script_is_replaced(gemini):
+    # Seen on 2026-12-04: Gemini's Punjabi greeting had a Gujarati letter ("ਸਾથੀ"). The offline answer is used instead.
+    gemini["gemini"] = lambda m, tl, lang, fn: {"reply": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਜੀ! ਮੈਂ ਤੁਹਾਡਾ ਕਿਸਾਨ ਸਾથੀ ਹਾਂ।",
+                                                "tools_used": [], "tool_results": []}
+    r = ask("ਸਤ ਸ੍ਰੀ ਅਕਾਲ", "pa")
+    assert r["provider"] != "gemini" and "થ" not in r["reply"] and r["reply"]
+    assert not chat_engine._foreign_script(r["reply"], "pa")

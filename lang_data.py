@@ -115,8 +115,8 @@ UI_STRINGS = {
         "title": "🤖 AgriBot Assistant",
         "subtitle": "Ask about prices, profits & where to sell",
         "welcome": ("👋 Namaste! I am AgriBot.\n\nAsk me where to sell your crop, check a profit "
-                    "calculation, or see forecast prices.\n\nAll my numbers come directly from your "
-                    "ML models. I never make them up."),
+                    "calculation, or see forecast prices.\n\nEvery number comes from government mandi "
+                    "data (Agmarknet) or our price model. I never make them up."),
         "placeholder": "Ask about crops, prices, profits…",
         "suggestions": [
             "Where should I sell 10 quintal potato from Amritsar?",
@@ -184,7 +184,7 @@ UI_STRINGS = {
         "title": "🤖 एग्रीबॉट सहायक",
         "subtitle": "भाव, मुनाफ़ा और फसल कहाँ बेचें, पूछिए",
         "welcome": ("👋 नमस्ते! मैं एग्रीबॉट हूँ।\n\nमुझसे पूछिए कि फसल कहाँ बेचें, मुनाफ़ा कितना होगा, "
-                    "या मंडी का अनुमानित भाव क्या है।\n\nमेरे सारे आंकड़े सीधे आपके ML मॉडल से आते हैं। "
+                    "या मंडी का अनुमानित भाव क्या है।\n\nमेरे सारे आंकड़े सरकारी मंडी डेटा (Agmarknet) या हमारे भाव मॉडल से आते हैं। "
                     "मैं कोई आंकड़ा खुद से नहीं बनाता।"),
         "placeholder": "फसल, भाव, मुनाफ़े के बारे में पूछिए…",
         "suggestions": [
@@ -252,7 +252,7 @@ UI_STRINGS = {
         "title": "🤖 ਐਗਰੀਬੋਟ ਸਹਾਇਕ",
         "subtitle": "ਭਾਅ, ਮੁਨਾਫ਼ਾ ਅਤੇ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਣੀ ਹੈ, ਪੁੱਛੋ",
         "welcome": ("👋 ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਐਗਰੀਬੋਟ ਹਾਂ।\n\nਮੈਨੂੰ ਪੁੱਛੋ ਕਿ ਫ਼ਸਲ ਕਿੱਥੇ ਵੇਚਣੀ ਹੈ, ਮੁਨਾਫ਼ਾ ਕਿੰਨਾ "
-                    "ਹੋਵੇਗਾ, ਜਾਂ ਮੰਡੀ ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ ਕੀ ਹੈ।\n\nਮੇਰੇ ਸਾਰੇ ਅੰਕੜੇ ਸਿੱਧੇ ਤੁਹਾਡੇ ML ਮਾਡਲ ਤੋਂ ਆਉਂਦੇ ਹਨ। "
+                    "ਹੋਵੇਗਾ, ਜਾਂ ਮੰਡੀ ਦਾ ਅੰਦਾਜ਼ਨ ਭਾਅ ਕੀ ਹੈ।\n\nਮੇਰੇ ਸਾਰੇ ਅੰਕੜੇ ਸਰਕਾਰੀ ਮੰਡੀ ਡੇਟਾ (Agmarknet) ਜਾਂ ਸਾਡੇ ਭਾਅ ਮਾਡਲ ਤੋਂ ਆਉਂਦੇ ਹਨ। "
                     "ਮੈਂ ਕੋਈ ਅੰਕੜਾ ਆਪਣੇ ਕੋਲੋਂ ਨਹੀਂ ਬਣਾਉਂਦਾ।"),
         "placeholder": "ਫ਼ਸਲ, ਭਾਅ, ਮੁਨਾਫ਼ੇ ਬਾਰੇ ਪੁੱਛੋ…",
         "suggestions": [
