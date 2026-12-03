@@ -1796,3 +1796,11 @@ _OFFICIAL_TEMPLATES = {
 }
 for _lg in LANGS:
     TEMPLATES[_lg].update(_OFFICIAL_TEMPLATES[_lg])
+
+# Compare heading without "today" when a price is the last reported one (2026-12-03).
+for _lg, _txt in {
+    "en": "{icon} **{crop}, latest: {hi_m} {hi_p}/{u} vs {lo_m} {lo_p}/{u}**, {hi_m} is higher by {diff}/{u}.",
+    "hi": "{icon} **{crop}, ताज़ा भाव: {hi_m} {hi_p}/{u}, {lo_m} {lo_p}/{u}**, {hi_m} में {diff}/{u} ज़्यादा।",
+    "pa": "{icon} **{crop}, ਤਾਜ਼ਾ ਭਾਅ: {hi_m} {hi_p}/{u}, {lo_m} {lo_p}/{u}**, {hi_m} ਵਿੱਚ {diff}/{u} ਵੱਧ।",
+}.items():
+    TEMPLATES[_lg]["cmp_crop_last"] = _txt

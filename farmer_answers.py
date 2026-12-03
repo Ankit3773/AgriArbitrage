@@ -298,7 +298,8 @@ def compare(f, r, message, history):
                 head = t(L, "cmp_same", icon=ICONS[crop], crop=r.n(crop), price=_money(ra["price_rs_qtl"]),
                          a=r.n(a), b=r.n(b))
             else:
-                head = t(L, "cmp_crop", icon=ICONS[crop], crop=r.n(crop), hi_m=r.n(hi_r["mandi"]),
+                live = all(x.get("source") == "live" for x in (hi_r, lo_r))
+                head = t(L, "cmp_crop" if live else "cmp_crop_last", icon=ICONS[crop], crop=r.n(crop), hi_m=r.n(hi_r["mandi"]),
                          hi_p=_money(hi_r["price_rs_qtl"]), lo_m=r.n(lo_r["mandi"]), lo_p=_money(lo_r["price_rs_qtl"]),
                          diff=_money(diff))
             _, lines = compare_rows(r, res, r.n(crop), ICONS[crop], skip_top=False)
