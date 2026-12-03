@@ -262,7 +262,7 @@ def test_split_sale_by_hand(prices, forecast):
 
 def test_split_without_forecast_sells_all_now(prices, forecast):
     r = ask("aadha abhi aadha baad mein bechun? 50 quintal aloo jalandhar")
-    assert r["reply"].startswith("✅ **Sell all 50 quintal now: Delhi, about ₹62,983.**")
+    assert r["reply"].startswith("✅ **Sell all 50 quintal now: Delhi, about ₹62,983.** Locally: ₹48,250")
     assert "only 3 days ahead" in r["reply"]
 
 

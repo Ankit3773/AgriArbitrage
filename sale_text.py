@@ -146,6 +146,7 @@ def split_lines(res: dict, lang: str) -> dict:
     else:
         head = t(lang, "sa_split_now", qty=qty_text(res["quantity_qtl"], lang), place=place(p["now"], lang),
                  total=rs(p["total_rs"]))
+    head += " " + local_line(res, lang)
     if not res.get("forecast_available"):
         return {"head": head, "why": t(lang, "sa_split_nofc", fc=days_text(3, lang), days=d)}
     items = [t(lang, "sa_split_all_now", amt=rs(plans["all_now"]["total_rs"]))]

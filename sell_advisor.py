@@ -212,7 +212,8 @@ def tool_get_sell_or_wait(crop: str, quantity_qtl: float = None, origin_mandi: s
     today = tool_get_best_sale(c, qty, origin, _rows=rows)
     now = today.get("best")
     out = {"crop": c, "origin_mandi": origin, "quantity_qtl": qty, "quantity_given": q is not None, "days": days,
-           "today": now, "local": today.get("local"), "wait": None, "model_error": None,
+           "today": now, "local": today.get("local"), "local_last_reported": today.get("local_last_reported"),
+           "wait": None, "model_error": None,
            "data_source": _data_label(), "weather": _weather(c, origin),
            "wait_assumptions": cost_model.WAIT_ASSUMPTIONS, "assumptions": cost_model.ASSUMPTIONS}
     if not now:
@@ -250,6 +251,7 @@ def tool_get_split_sale(crop: str, quantity_qtl: float = None, origin_mandi: str
     rows = _rows if _rows is not None else _price_rows(c, origin)
     full = tool_get_sell_or_wait(c, qty, origin, days, _rows=rows)
     out = {"crop": c, "origin_mandi": origin, "quantity_qtl": qty, "quantity_given": q is not None, "days": days,
+           "local": full.get("local"), "local_last_reported": full.get("local_last_reported"),
            "data_source": full.get("data_source"), "weather": full.get("weather"), "model_error": full.get("model_error"),
            "assumptions": cost_model.ASSUMPTIONS, "wait_assumptions": cost_model.WAIT_ASSUMPTIONS}
     now = full.get("today")
