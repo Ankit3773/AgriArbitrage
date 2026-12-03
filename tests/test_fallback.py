@@ -17,6 +17,7 @@ MSG = "Where should I sell 10 quintal onion from Amritsar?"
 def providers(monkeypatch):
     """Both LLM keys 'set' (fake), SDKs 'installed'; attempts are replaced per test."""
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setattr(llm_provider, "_sdk_available", lambda module: True)
@@ -108,6 +109,7 @@ def test_timeout_falls_back(providers, monkeypatch):
 
 def test_no_keys_means_offline_only(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert llm_provider.configured_providers() == ["offline"]

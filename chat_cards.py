@@ -537,6 +537,78 @@ def _trend_card(res: dict, lang: str) -> dict | None:
             "data_source": "real", "lang": lang}
 
 
+def _sale_breakdown(o: dict, lang: str) -> list:
+    """Per-quintal cost rows of one option (cost_model.trip_costs keys); zero rows are left out."""
+    import sale_text as st
+    d = st.days_text(o.get("wait_days") or 0, lang)
+    rows = [{"label": t(lang, "sc_price"), "value": st.money(o["price_rs_qtl"]), "kind": "price"}]
+    parts = [("freight_rs_qtl", t(lang, "sc_freight", veh=st.vehicles(o.get("vehicle_plan"), lang),
+                                  km=f"{o.get('distance_km') or 0:g}")),
+             ("fee_rs_qtl", t(lang, "sc_fee")), ("loading_rs_qtl", t(lang, "sc_loading")),
+             ("transit_loss_rs_qtl", t(lang, "sc_transit")), ("holding_rs_qtl", t(lang, "sc_holding", days=d)),
+             ("storage_loss_rs_qtl", t(lang, "sc_storage", days=d))]
+    for key, label in parts:
+        if float(o.get(key) or 0):
+            rows.append({"label": label, "value": "− " + st.money(o[key]), "kind": "cost"})
+    rows.append({"label": t(lang, "sc_net"), "value": st.money(o["net_rs_qtl"]), "kind": "net"})
+    rows.append({"label": t(lang, "sc_total", qty=st.qty_text(o["quantity_qtl"], lang)),
+                 "value": st.rs(o["net_total_rs"]), "kind": "total"})
+    return rows
+
+
+def _sale_card(tool: str, res: dict, lang: str, data_source: str) -> dict | None:
+    """'sale' card (sell_advisor): the amount in big text, a why line, the local option, an expandable cost
+    breakdown, assumptions and, for a wait, the model-estimate label with its usual error."""
+    import re as _re
+
+    import cost_model
+    import sale_text as st
+    if tool == "get_best_sale":
+        lines, o, mode = st.best_lines(res, lang), res.get("best"), "best"
+        headline_key = "sc_best"
+    elif tool == "get_sell_or_wait":
+        lines = st.wait_lines(res, lang)
+        mode = "wait" if res.get("decision") == "wait" else "now"
+        o = res.get("wait") if mode == "wait" else res.get("today")
+        headline_key = "sc_wait" if mode == "wait" else "sc_now"
+    else:
+        lines, mode = st.split_lines(res, lang), "split"
+        plan = (res.get("plans") or {}).get(res.get("decision") or "all_now") or {}
+        o = plan.get("now") or plan.get("later")
+        headline_key = "sc_split"
+    if not lines or not o:
+        return None
+    crop = res["crop"]
+    total = (res["plans"][res.get("decision") or "all_now"]["total_rs"] if mode == "split" else o["net_total_rs"])
+    estimate = mode == "wait" or (mode == "split" and res.get("decision") != "all_now")
+    err = (res.get("model_error") or {}).get("mape_pct")
+    plain = lambda x: _re.sub(r"\*\*", "", x or "")
+    card = {
+        "type": "sale", "mode": mode, "crop": crop, "crop_label": local_name(crop, lang),
+        "origin": res.get("origin_mandi"), "quantity_qtl": res.get("quantity_qtl"),
+        "title": t(lang, "sc_title", icon={"Potato": "🥔", "Onion": "🧅", "Tomato": "🍅", "Wheat": "🌾"}.get(crop, "🌱"),
+                   crop=local_name(crop, lang), qty=st.qty_text(res["quantity_qtl"], lang)),
+        "headline": t(lang, headline_key, place=st.place(o, lang), days=st.days_text(res.get("days") or 3, lang)),
+        "amount_inr": st.rs(total), "amount": round(float(total), 2),
+        "per_qtl": t(lang, "sc_in_hand", net=st.money(o["net_rs_qtl"])),
+        "why": plain(lines["why"]), "local": plain(st.local_line(res, lang)),
+        "weather": plain(st.weather_line(res.get("weather"), crop, res.get("origin_mandi") or "", lang)),
+        "estimate": t(lang, "sc_estimate", mape=f"{err:g}" if err is not None else "?") if estimate else "",
+        "breakdown_title": t(lang, "sc_breakdown"), "breakdown": _sale_breakdown(o, lang),
+        "assume_title": t(lang, "sc_assume"),
+        "assumptions": [st.assume_line({"freight_rate_rs_per_qtl_km": cost_model.FREIGHT_PER_QTL_KM,
+                                        "vehicle_plan": o.get("vehicle_plan") or {"billed_qtl": 0}}, lang)],
+        "source": t(lang, "sc_src"), "data_source": data_source if estimate else "real",
+        "summary": plain(lines["head"]) + " " + plain(lines["why"]), "lang": lang,
+    }
+    if res.get("msp"):
+        card["msp"] = t(lang, "pt_msp", msp=st.money(res["msp"]["msp_rs_qtl"]))
+    return card
+
+
+SALE_TOOLS = ("get_split_sale", "get_sell_or_wait", "get_best_sale")
+
+
 def _stamp(card):
     """Date for the WhatsApp share text: today's live price date, else today's date."""
     if card is not None:
@@ -557,6 +629,11 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
 
     lang = norm_lang(lang)
     try:
+        for name in SALE_TOOLS:
+            sale = _tool_result(tool_results, name)
+            card = _sale_card(name, sale, lang, data_source) if sale else None
+            if card:
+                return _stamp(card)
         nearby = _nearby_result(tool_results)
         if nearby:
             return _stamp(_nearby_card(nearby, lang, data_source))

@@ -181,6 +181,7 @@ def test_language_switch_message_switches_the_reply_language():
 @pytest.fixture
 def gemini(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(llm_provider, "_sdk_available", lambda module: True)

@@ -141,6 +141,7 @@ def test_forged_pending_is_ignored():
 
 def test_llm_mode_also_asks_before_calling_a_provider(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "fake")
     import llm_provider
     called = []

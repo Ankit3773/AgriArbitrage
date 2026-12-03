@@ -87,6 +87,7 @@ def test_live_sell_prediction_flags_local_sale():
 def gemini_names_loss_mandi(monkeypatch):
     """A fake Gemini that calls the tools and calls the loss-making mandi 'best' (the bug seen live)."""
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(llm_provider, "_sdk_available", lambda module: True)

@@ -43,6 +43,7 @@ def test_polite_unsupported_reply(msg, lang, name):
 def test_unsupported_in_llm_mode_too(lang, monkeypatch):
     """The scope guard runs before any provider, so it holds with LLM keys set as well."""
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     import llm_provider
 
     def boom(*a, **k):

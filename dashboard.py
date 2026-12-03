@@ -988,6 +988,26 @@ def page_html():
     .ac-arrow.up { color: #2e7d32; } .ac-arrow.down { color: #c62828; } .ac-arrow.steady { color: #757575; }
     .ac-spark { width: 100%; height: 70px; margin-top: 6px; }
     .ac-spark-x { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
+    /* sale card: one recommendation, amount in big text, why, local, cost breakdown (2026-12-03) */
+    .sc-head { margin-top: 6px; font-size: 13px; font-weight: 700; }
+    .sc-amt { font-size: 28px; font-weight: 800; color: var(--green); line-height: 1.15; margin-top: 2px; }
+    .sc-per { font-size: 12px; color: var(--muted); }
+    .sc-est { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 700; color: #6d4c00;
+              background: #fff8e1; border: 1px solid #ffe082; border-radius: 6px; padding: 1px 6px; }
+    .sc-why { margin-top: 8px; font-size: 12.5px; line-height: 1.45; }
+    .sc-local { margin-top: 6px; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; background: var(--bg);
+                border: 1px solid var(--border); }
+    .sc-rain { margin-top: 6px; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; background: #e3f2fd;
+               border: 1px solid #90caf9; }
+    .sc-bd { margin-top: 8px; font-size: 12.5px; }
+    .sc-bd summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+    .sc-bd table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+    .sc-bd td { padding: 3px 2px; border-top: 1px solid var(--border); }
+    .sc-bd td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .sc-bd tr.cost td:last-child { color: #c62828; }
+    .sc-bd tr.net td, .sc-bd tr.total td { font-weight: 800; }
+    .sc-bd tr.total td:last-child { color: var(--green); }
+    .sc-bd ul { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 11.5px; }
     .ac-chg { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0;
               border-bottom: 1px solid var(--border); }
     .ac-chg .up { color: #2e7d32; font-weight: 700; } .ac-chg .down { color: #c62828; font-weight: 700; }
@@ -1749,7 +1769,52 @@ def page_html():
     return box;
   }
 
+  // Sale card: ONE recommendation with the amount in big text, a why line, the local option, and an
+  // expandable cost breakdown (every number comes from sell_advisor / cost_model in the card JSON).
+  function renderSaleCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', card.title));
+    const real = card.data_source === 'real';
+    if (real) head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    else if (card.data_source === 'synthetic') head.appendChild(el('span', 'ac-badge demo', CL('badge_demo')));
+    box.appendChild(head);
+    box.appendChild(el('div', 'sc-head', card.headline));
+    box.appendChild(el('div', 'sc-amt', card.amount_inr));
+    box.appendChild(el('div', 'sc-per', card.per_qtl));
+    if (card.estimate) box.appendChild(el('div', 'sc-est', card.estimate));
+    if (card.why) box.appendChild(el('div', 'sc-why', card.why));
+    if (card.local) box.appendChild(el('div', 'sc-local', card.local));
+    if (card.weather) box.appendChild(el('div', 'sc-rain', card.weather));
+    if (card.msp) box.appendChild(el('div', 'ac-msp', card.msp));
+    if ((card.breakdown || []).length) {
+      const det = document.createElement('details');
+      det.className = 'sc-bd';
+      det.appendChild(el('summary', null, card.breakdown_title));
+      const tb = document.createElement('table');
+      card.breakdown.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.className = r.kind || '';
+        tr.appendChild(el('td', null, r.label));
+        tr.appendChild(el('td', null, r.value));
+        tb.appendChild(tr);
+      });
+      det.appendChild(tb);
+      if ((card.assumptions || []).length) {
+        det.appendChild(el('div', 'ac-sec', card.assume_title));
+        const ul = document.createElement('ul');
+        card.assumptions.forEach(a => ul.appendChild(el('li', null, a)));
+        det.appendChild(ul);
+      }
+      box.appendChild(det);
+    }
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
   function renderCard(card) {
+    if (card && card.type === 'sale') return renderSaleCard(card);
     if (card && card.type === 'nearby') return renderNearbyCard(card);
     if (card && card.type === 'compare') return renderCompareCard(card);
     if (card && card.type === 'trend') return renderTrendCard(card);

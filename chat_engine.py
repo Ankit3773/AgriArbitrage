@@ -459,6 +459,42 @@ def tool_get_cost_info(kind: str = "route", crop: str = None, origin_mandi: str 
         return {"error": f"Cost info unavailable: {e}"}
 
 
+def tool_get_best_sale(crop: str, quantity_qtl: float = None, origin_mandi: str = "Amritsar") -> dict:
+    """ONE best place to sell today, the local option always included (sell_advisor.py)."""
+    try:
+        from sell_advisor import tool_get_best_sale as _best
+        return _best(crop, quantity_qtl, origin_mandi)
+    except Exception as e:
+        return {"error": f"Best sale unavailable: {e}"}
+
+
+def tool_get_sell_or_wait(crop: str, quantity_qtl: float = None, origin_mandi: str = "Amritsar", days: int = 3) -> dict:
+    """Sell now or wait N days, with the model's usual error (sell_advisor.py)."""
+    try:
+        from sell_advisor import tool_get_sell_or_wait as _wait
+        return _wait(crop, quantity_qtl, origin_mandi, days)
+    except Exception as e:
+        return {"error": f"Sell-or-wait unavailable: {e}"}
+
+
+def tool_get_split_sale(crop: str, quantity_qtl: float = None, origin_mandi: str = "Amritsar", days: int = 3) -> dict:
+    """All now vs half now + half later vs all later (sell_advisor.py)."""
+    try:
+        from sell_advisor import tool_get_split_sale as _split
+        return _split(crop, quantity_qtl, origin_mandi, days)
+    except Exception as e:
+        return {"error": f"Split sale unavailable: {e}"}
+
+
+def tool_get_transport_quote(quantity_qtl: float = 10, from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
+    """Vehicle tier, approximate freight and per-quintal cost with the assumptions (cost_model.py)."""
+    try:
+        from cost_model import tool_transport_quote as _quote
+        return _quote(quantity_qtl, from_mandi, to_mandi)
+    except Exception as e:
+        return {"error": f"Transport quote unavailable: {e}"}
+
+
 def tool_get_price(crop: str, mandi: str = None) -> dict:
     """Today's price of ANY commodity reported in the mandi's district (market_tools.py)."""
     try:
@@ -775,6 +811,86 @@ TOOL_DEFS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_best_sale",
+            "description": (
+                "THE answer to 'kahan bechun' / 'kitna milega': every market with a recent price (the farmer's own "
+                "district = local, plus our other mandis), each costed for the quantity (vehicle tier, freight, 2% fee, "
+                "loading, transit loss). Returns best (most money in hand: net_total_rs, net_rs_qtl), local (always "
+                "show it; if null, local_last_reported), options, msp for wheat. Give ONE recommendation with the total."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string"},
+                    "quantity_qtl": {"type": "number", "description": "Quintals (default 10 if not given)."},
+                    "origin_mandi": {"type": "string", "description": "Farmer's Punjab mandi (default Amritsar)."},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_sell_or_wait",
+            "description": (
+                "'Abhi bechun ya rukun' (3, 7 or 15 days): today's best vs the model's forecast after waiting, minus "
+                "holding cost and storage loss. decision is wait only if the gain beats the model's usual error "
+                "(model_error.mape_pct). The forecast is a MODEL ESTIMATE: say so and give the ± error. "
+                "reason no_forecast = no forecast that far ahead: give break_even_rise_rs_qtl. weather = rain alert."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string"},
+                    "quantity_qtl": {"type": "number"},
+                    "origin_mandi": {"type": "string"},
+                    "days": {"type": "integer", "description": "Days to wait (3, 7 or 15). Default 3."},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_split_sale",
+            "description": "'Aadha abhi aadha baad mein': all now vs half now + half after `days` vs all later, totals and risk.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string"},
+                    "quantity_qtl": {"type": "number"},
+                    "origin_mandi": {"type": "string"},
+                    "days": {"type": "integer"},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_transport_quote",
+            "description": (
+                "'Gaadi kitne ki padegi' / 'kaunsi gaadi': vehicle tier for the quantity (mini truck 10, tempo 25, "
+                "truck 90, big truck 160 qtl, approximate), freight total and per quintal between two of our mandis, "
+                "and the assumptions (show them)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "quantity_qtl": {"type": "number"},
+                    "from_mandi": {"type": "string"},
+                    "to_mandi": {"type": "string"},
+                },
+                "required": ["quantity_qtl", "to_mandi"],
+            },
+        },
+    },
 ]
 
 TOOL_FN = {
@@ -791,6 +907,10 @@ TOOL_FN = {
     "get_price":           tool_get_price,
     "compare_mandis":      tool_compare_mandis,
     "get_mandi_info":      tool_get_mandi_info,
+    "get_best_sale":       tool_get_best_sale,
+    "get_sell_or_wait":    tool_get_sell_or_wait,
+    "get_split_sale":      tool_get_split_sale,
+    "get_transport_quote": tool_get_transport_quote,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -879,6 +999,11 @@ STRICT RULES:
    and name the highest. get_mandi_info for "which mandis are in the district": list at most 6 markets
    (the rest as "+N more"); timings,
    holidays and phone numbers are not in our data, say so and never guess them. Give every price with its date.
+17. SELLING DECISIONS: for "kahan bechun / kitna milega" use get_best_sale; for "abhi bechun ya rukun" use
+   get_sell_or_wait (days 3, 7 or 15); for "aadha abhi aadha baad mein" get_split_sale; for "gaadi / bhada" with a
+   quantity get_transport_quote. Give ONE recommendation with the total money amount first ("Sabse accha: X,
+   aapko lagbhag ₹Y milenge (₹Z/qtl). Local mein ₹W."), ALWAYS the local option, then the reason in one line.
+   A forecast is a model estimate: say so and give its ± error. If weather is set, add one rain warning line.
 """
 
 
@@ -995,7 +1120,7 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
             # (Gemini -> Groq) with tools; details taken from the conversation are spelled out for it.
             out = _provider_answer(_with_slots(frame, message, lang), safe_history, lang, data_source, None)
             if out.get("provider") in ("gemini", "groq") and (
-                    len((out.get("reply") or "").split()) <= LLM_MAX_WORDS or frame.get("intent") not in _LLM_INTENTS):
+                    len((out.get("reply") or "").split()) <= LLM_MAX_WORDS or frame.get("intent") not in SELL_INTENTS):
                 out["intent"] = frame.get("intent")
                 out["_ctx"] = ctx
                 return out
@@ -1176,7 +1301,15 @@ def _provider_answer(message: str, safe_history: list, lang: str, data_source: s
 _GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
 
 _SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
-_LLM_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")   # Gemini mode: provider chain with tools
+# Selling decisions (where_to_sell / earnings / sell_or_wait) are answered by farmer_answers + sell_advisor in
+# every mode since 2026-12-03: ONE recommendation with the exact amount, the local option and one "why" line
+# must not depend on how an LLM words it. The LLM still has the same tools (rule 17) for free-form questions.
+# SELL_ADVICE_LLM=1 in .env sends them to the provider chain again (the behaviour before 2026-12-03).
+SELL_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
+
+
+def _llm_intents() -> tuple:
+    return SELL_INTENTS if os.getenv("SELL_ADVICE_LLM", "0").strip() == "1" else ()
 LLM_MAX_WORDS = 100   # a farmer listens to the reply: longer LLM answers are replaced by the short tool answer
 
 
@@ -1189,7 +1322,7 @@ def _goes_to_llm(frame: dict) -> bool:
         return sub in ("joke", "politics")      # chatter; disease / loan / weather keep their exact referral
     if intent == "smalltalk":
         return sub in ("greeting", "help")
-    return intent in _LLM_INTENTS
+    return intent in _llm_intents()
 
 
 def _with_slots(frame: dict, message: str, lang: str) -> str:

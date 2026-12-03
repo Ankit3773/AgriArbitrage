@@ -9,6 +9,9 @@ Tests never touch the network or the real results/ folder:
   * the live district rows (mandi overview) are stubbed: Amritsar has today's rows (LIVE_DISTRICT_ROWS),
     other districts report nothing today, data/processed/real_history.csv is not read
   * the per-IP rate limiter is reset before every test
+  * selling advice (sell_advisor.py): the price rows come from SALE_ROWS (empty by default, so the older
+    pipeline / nearby answers are what most tests see; tests/test_sell_advisor.py fills it), and the
+    Open-Meteo rain lookup returns "no forecast" unless a test sets RAIN
 """
 import shutil
 import sys
@@ -52,6 +55,11 @@ LIVE_DISTRICT_ROWS = {
 }
 
 
+# (crop, origin) -> price rows for sell_advisor (shape of sell_advisor._price_rows); mandi -> rain outlook
+SALE_ROWS: dict = {}
+RAIN: dict = {}
+
+
 def stub_district_rows(state, districts, max_age_days=2):
     rows = [r for d in districts for r in LIVE_DISTRICT_ROWS.get((state, d), [])]
     return {"rows": rows, "api_ok": True, "failed": [], "arrival_date": "02/12/2026" if rows else None}
@@ -77,6 +85,12 @@ def offline_env(monkeypatch):
     monkeypatch.setattr(live_prices, "get_live_district_rows", stub_district_rows)
     import mandi_overview
     monkeypatch.setattr(mandi_overview, "REAL_HISTORY_PATH", HISTORY.parent / "no_real_history.csv")
+    import sell_advisor
+    import weather_alert
+    SALE_ROWS.clear()
+    RAIN.clear()
+    monkeypatch.setattr(sell_advisor, "_price_rows", lambda crop, origin: [dict(r) for r in SALE_ROWS.get((crop, origin), [])])
+    monkeypatch.setattr(weather_alert, "rain_outlook", lambda mandi: RAIN.get(mandi))
     yield
 
 

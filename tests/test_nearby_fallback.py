@@ -154,6 +154,7 @@ def test_truly_nothing_says_so_once_and_offers_a_chip(real_results, monkeypatch,
 @pytest.fixture
 def gemini(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "0")
+    monkeypatch.setenv("SELL_ADVICE_LLM", "1")  # selling questions to the LLM (opt-in since 2026-12-03)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(llm_provider, "_sdk_available", lambda module: True)

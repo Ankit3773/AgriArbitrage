@@ -163,10 +163,12 @@ def _forecast(crop: str, mandi: str) -> dict | None:
 
 def _wait_best(crop, rows, qty, days):
     """Best option after waiting `days` (forecast price at each mandi with a recent price), or None."""
+    import nearest_mandi
+    excluded = nearest_mandi._excluded()   # too little real data: no forecast is used there (real_pipeline.py)
     best = None
     seen = set()
     for r in rows:
-        if r["mandi"] in seen or not _fresh(r):
+        if r["mandi"] in seen or not _fresh(r) or (crop, r["mandi"]) in excluded:
             continue
         seen.add(r["mandi"])
         fc = _forecast(crop, r["mandi"])

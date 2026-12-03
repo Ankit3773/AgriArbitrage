@@ -58,6 +58,12 @@ class _Run:
             self.card.append(entry)
         return res
 
+    def drop(self, *names):
+        """Forget tools that gave nothing usable (they are not what the answer is based on)."""
+        self.tools = [n for n in self.tools if n not in names]
+        self.results = [x for x in self.results if x["tool"] not in names]
+        self.card = [x for x in self.card if x["tool"] not in names]
+
     def overview(self, mandi, card=False):
         if mandi not in self._ov:
             import mandi_overview
@@ -430,7 +436,153 @@ def _place(r, o) -> str:
     return o.get("display_name") or o.get("market") or ""
 
 
+def _sale_ctx(f, r):
+    """crop, quantity (or None), origin and the 'assumed' notes (origin / quantity) for a selling answer."""
+    import sale_text
+    L, qty = r.lang, f.get("quantity_qtl")
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    notes = [n for n in (_assumed(f, r),
+                         None if qty else t(L, "sa_qty_assumed", qty=sale_text.qty_text(10, L))) if n]
+    return f["crop"], qty, origin, " ".join(notes) or None
+
+
+def _rain(r, crop, origin, res=None, sub=None):
+    """One warning line for tomato / onion when rain is expected at the origin in the next 3 days."""
+    import sale_text
+    import weather_alert
+    if isinstance(res, dict) and "weather" in res:
+        alert = res["weather"]  # sell_advisor already looked
+    else:
+        try:
+            alert = weather_alert.alert_for(crop, origin)
+        except Exception:  # pragma: no cover
+            alert = None
+    if alert:
+        return sale_text.weather_line(alert, crop, origin, r.lang)
+    if sub == "weather":  # the farmer asked about rain: say what the forecast shows
+        try:
+            o = weather_alert.rain_outlook(origin)
+        except Exception:  # pragma: no cover
+            o = None
+        if o and o.get("rain_expected"):
+            return sale_text.weather_line(o, crop, origin, r.lang)
+        return t(r.lang, "sa_rain_clear" if o else "sa_rain_unknown", origin=r.n(origin))
+    return ""
+
+
+def _nearby_wanted(message):
+    try:
+        import nearest_mandi
+        return nearest_mandi.asks_nearby(message)
+    except Exception:  # pragma: no cover
+        return False
+
+
 def where_to_sell(f, r, message, history):
+    """ONE recommendation: the most money in hand (local market, district markets, nearby mandis), local always shown."""
+    import sale_text
+    import sell_advisor
+    L = r.lang
+    crop, qty, origin, note = _sale_ctx(f, r)
+    if _nearby_wanted(message):
+        return nearby(f, r, history, center=origin)
+    res = r.call("get_best_sale", sell_advisor.tool_get_best_sale, card=True, crop=crop, quantity_qtl=qty,
+                 origin_mandi=origin)
+    lines = sale_text.best_lines(res, L) if isinstance(res, dict) and "error" not in res else {}
+    if not lines:  # no recent price anywhere: the pipeline's answer, then the nearby fallback
+        r.drop("get_best_sale")
+        return _where_to_sell_pipeline(f, r, message, history)
+    details = [lines["why"], _rain(r, crop, origin)]
+    if crop == "Wheat":
+        details.append(_msp_line(L))
+    return _compose(lines["head"], details, note)
+
+
+def earnings(f, r, message, history):
+    if len(f.get("prices") or []) >= 2:
+        import offline_bot
+        p = offline_bot.parse(message, history, r.lang)
+        p.update({"crop": f["crop"], "origin_mandi": f.get("origin"), "origin_assumed": not f.get("origin"),
+                  "sell_mandi": f.get("target"), "quantity_qtl": f.get("quantity_qtl"), "lang": r.lang})
+        p["prices"] = f["prices"]
+        return offline_bot._profit(p, r.tools, r.results)
+    target = f.get("target")
+    if not target or target == (f.get("origin") or DEFAULT_BUY_MANDI):
+        return where_to_sell(f, r, message, history)
+    import sale_text
+    import sell_advisor
+    L = r.lang
+    crop, qty, origin, note = _sale_ctx(f, r)
+    res = r.call("get_best_sale", sell_advisor.tool_get_best_sale, card=True, crop=crop, quantity_qtl=qty,
+                 origin_mandi=origin)
+    if not isinstance(res, dict) or "error" in res or not res.get("best"):
+        r.drop("get_best_sale")
+        return _earnings_pipeline(f, r, message, history)
+    opt = next((o for o in res.get("options") or [] if o["mandi"] == target and o["kind"] != "local"), None)
+    best, loc = res["best"], res.get("local")
+    if not opt:
+        head = t(L, "sa_target_none", crop=r.n(crop), mandi=r.n(target))
+        lines = sale_text.best_lines(res, L)
+        return _compose(head, [lines["head"], lines["why"]], note)
+    q = sale_text.qty_text(res["quantity_qtl"], L)
+    if loc:
+        diff = opt["net_total_rs"] - loc["net_total_rs"]
+        head = t(L, "sa_target", mandi=r.n(target), total=sale_text.rs(opt["net_total_rs"]),
+                 net=sale_text.money(opt["net_rs_qtl"]), qty=q, diff=sale_text.rs(abs(diff)),
+                 ml=t(L, "sa_more" if diff >= 0 else "sa_less")) + " " + sale_text.local_line(res, L)
+    else:
+        head = t(L, "sa_best", place=r.n(target), total=sale_text.rs(opt["net_total_rs"]),
+                 net=sale_text.money(opt["net_rs_qtl"]), qty=q).replace("✅", "💰") + " " + sale_text.local_line(res, L)
+    why = t(L, "sa_target_why", price=sale_text.money(opt["price_rs_qtl"]), date=_date(opt.get("date"), L),
+            km=f"{opt['distance_km']:g}", veh=sale_text.vehicles(opt["vehicle_plan"], L),
+            cost=sale_text.money(opt["cost_rs_qtl"]))
+    details = [why]
+    if best is not opt and best["mandi"] != target:
+        details.append(t(L, "sa_target_best", place=sale_text.place(best, L), total=sale_text.rs(best["net_total_rs"])))
+    details.append(_rain(r, crop, origin))
+    return _compose(head, details, note)
+
+
+def sell_or_wait(f, r, message, history, extra=None):
+    """Sell now or wait N days (3 by default; 'aadha abhi aadha baad mein' = split), with the model's error."""
+    import sale_text
+    import sell_advisor
+    L = r.lang
+    crop, qty, origin, note = _sale_ctx(f, r)
+    days = sell_advisor.wait_days(message) or (7 if f.get("time") in ("week", "next_week") else 3)
+    split = sell_advisor.asks_split(message)
+    if split:
+        res = r.call("get_split_sale", sell_advisor.tool_get_split_sale, card=True, crop=crop, quantity_qtl=qty,
+                     origin_mandi=origin, days=days)
+        lines = sale_text.split_lines(res, L) if isinstance(res, dict) and "error" not in res else {}
+    else:
+        res = r.call("get_sell_or_wait", sell_advisor.tool_get_sell_or_wait, card=True, crop=crop, quantity_qtl=qty,
+                     origin_mandi=origin, days=days)
+        lines = sale_text.wait_lines(res, L) if isinstance(res, dict) and "error" not in res else {}
+    if not lines:  # no recent price in any mandi: the pipeline's sell-timing answer
+        r.drop("get_split_sale", "get_sell_or_wait")
+        return _sell_or_wait_pipeline(f, r, message, history, extra=extra)
+    details = [lines["why"]]
+    rain = _rain(r, crop, origin, res if isinstance(res, dict) else None, sub=f.get("sub"))
+    if rain:
+        details.append(rain)
+    if f.get("sub") == "storage":
+        details.append(t(L, "sw_storage"))
+    details += extra or []
+    return _compose(lines["head"], details, note)
+
+
+def storage(f, r, message, history):
+    L = r.lang
+    extra = [_msp_line(L)] if f["crop"] == "Wheat" else []
+    body = sell_or_wait(dict(f, sub=None), r, message, history, extra=extra)
+    return t(L, "st_head", crop=r.n(f["crop"])) + "\n" + body
+
+
+# ── Fallback: the pipeline answers (used only when no market has a recent price) ──
+def _where_to_sell_pipeline(f, r, message, history):
+    """Before 2026-12-03 (kept as the fallback when no market has a recent price): live sell options,
+    then the pipeline's recommendations, then the nearby fallback."""
     from chat_engine import tool_get_live_sell_options, tool_get_recommendations
     from chat_cards import local_sale
     L, crop, qty = r.lang, f["crop"], f.get("quantity_qtl")
@@ -483,7 +635,7 @@ def where_to_sell(f, r, message, history):
     return _compose(head, details, note)
 
 
-def earnings(f, r, message, history):
+def _earnings_pipeline(f, r, message, history):
     if len(f.get("prices") or []) >= 2:
         import offline_bot
         p = offline_bot.parse(message, history, r.lang)
@@ -492,7 +644,7 @@ def earnings(f, r, message, history):
         p["prices"] = f["prices"]
         return offline_bot._profit(p, r.tools, r.results)
     if not f.get("target"):
-        return where_to_sell(f, r, message, history)
+        return _where_to_sell_pipeline(f, r, message, history)
     from chat_engine import tool_get_recommendations
     L, crop, qty, target = r.lang, f["crop"], f.get("quantity_qtl"), f["target"]
     origin = f.get("origin") or DEFAULT_BUY_MANDI
@@ -514,7 +666,7 @@ def earnings(f, r, message, history):
                              days=t(L, "days", n=opt["days_held"]), km=opt["distance_km"], label=_label(L))], note)
 
 
-def sell_or_wait(f, r, message, history, extra=None):
+def _sell_or_wait_pipeline(f, r, message, history, extra=None):
     import sell_timing
     L, crop = r.lang, f["crop"]
     origin = f.get("origin") or DEFAULT_BUY_MANDI
@@ -530,7 +682,7 @@ def sell_or_wait(f, r, message, history, extra=None):
         tail.append(t(L, "sw_storage"))
     if "error" in res or not res.get("rows"):
         r.card = [c for c in r.card if c["tool"] != "get_sell_timing"]
-        body = where_to_sell(f, r, message, history)
+        body = _where_to_sell_pipeline(f, r, message, history)
         return t(L, "sw_none", crop=r.n(crop), origin=r.n(origin)) + "\n" + body + ("\n" + tail[0] if tail else "")
     lbl = _label(L, res.get("data_source"))
     rows = res["rows"]
@@ -546,13 +698,6 @@ def sell_or_wait(f, r, message, history, extra=None):
     items = " · ".join(f"{when(x)} {r.n(x['sell_at'])} {_signed(x['net_profit_per_qtl'])}" for x in rows)
     details = [t(L, "sw_rows", origin=r.n(origin), items=items)] + tail + (extra or [])
     return _compose(head, details, note)
-
-
-def storage(f, r, message, history):
-    L = r.lang
-    extra = [_msp_line(L)] if f["crop"] == "Wheat" else []
-    body = sell_or_wait(dict(f, sub=None), r, message, history, extra=extra)
-    return t(L, "st_head", crop=r.n(f["crop"])) + "\n" + body
 
 
 def nearby(f, r, history, center=None):
@@ -632,21 +777,42 @@ def cost(f, r, message, history):
                 details.append(t(L, "co_spoil_rs", mandi=r.n(target), price=_money(opt["forecast_price_rs_qtl"]),
                                  amt=_money(round(opt["forecast_price_rs_qtl"] * pct / 100, 2))))
         return _compose(head, details)
-    if sub == "vehicle":
-        items = route_items(bool(qty))
-        return _compose(t(L, "co_vehicle"), [t(L, "co_vehicle_fr", qty=_qty(qty or 1, L), items=items),
-                                             t(L, "co_rate", **rate)], note)
+    if sub == "vehicle" or (sub in ("freight", "route") and target and not (sub == "route" and crop)):
+        return _transport(f, r, origin, target, qty, note)
     if sub == "route" and crop and target:
         out = _route_cost(f, r, crop, origin, target, qty)
         if out:
             return _compose(out[0], out[1:], note)
-    if target and routes:
-        x = routes[0]
-        total = t(L, "ws_total", amt=_money(x["freight_total_rs"]), qty=_qty(qty, L)) if qty else ""
-        return _compose(t(L, "co_freight", origin=r.n(origin), mandi=r.n(x["mandi"]), km=x["distance_km"],
-                          per=_money(x["freight_rs_per_qtl"]), total=total), [t(L, "co_rate", **rate)], note)
+    if target:
+        return _transport(f, r, origin, target, qty, note)
     return _compose(t(L, "co_freight_list", origin=r.n(origin), items=route_items(False)),
                     [t(L, "co_rate", **rate)], note)
+
+
+def _transport(f, r, origin, target, qty, note):
+    """Vehicle tier, approximate freight, per-quintal cost and the assumptions (cost_model.tool_transport_quote)."""
+    import cost_model
+    import sale_text
+    L = r.lang
+    q = qty or 10
+    if not qty:
+        note = " ".join(x for x in (note, t(L, "sa_qty_assumed", qty=sale_text.qty_text(q, L))) if x)
+    if target:
+        res = r.call("get_transport_quote", cost_model.tool_transport_quote, quantity_qtl=q, from_mandi=origin,
+                     to_mandi=target)
+        if "error" not in res:
+            lines = sale_text.quote_lines(res, L)
+            return _compose(lines["head"], [lines["why"]], note)
+    quotes = [r.call("get_transport_quote", cost_model.tool_transport_quote, quantity_qtl=q, from_mandi=origin,
+                     to_mandi=m) for m in SUPPORTED_SELL_MANDIS]
+    quotes = [x for x in quotes if "error" not in x]
+    head = t(L, "tq_vehicle", qty=sale_text.qty_text(q, L), veh=sale_text.vehicles(cost_model.vehicle_plan(q), L))
+    items = ", ".join(f"{r.n(x['to_mandi'])} {sale_text.rs(x['freight_total_rs'])} ({sale_text.money(x['freight_rs_qtl'])}/"
+                      f"{t(L, 'u')}, {x['distance_km']} {t(L, 'km_u')})" for x in quotes)
+    details = [t(L, "tq_list", origin=r.n(origin), items=items)] if quotes else []
+    if quotes:
+        details.append(sale_text.assume_line(quotes[0], L))
+    return _compose(head, details, note)
 
 
 def _route_cost(f, r, crop, origin, target, qty):
@@ -802,6 +968,10 @@ def _best_sell_mandi(r):
     """The sell mandi the answer recommended (for the 'Cost to <mandi>?' chip)."""
     for x in r.results:
         res = x.get("result")
+        if x["tool"] in ("get_best_sale", "get_sell_or_wait", "get_split_sale") and isinstance(res, dict):
+            b = res.get("best") or res.get("today") or ((res.get("plans") or {}).get("all_now") or {}).get("now")
+            if b and b.get("kind") != "local" and b.get("mandi") != res.get("origin_mandi"):
+                return b["mandi"]
         if x["tool"] == "get_recommendations" and isinstance(res, dict) and res.get("options"):
             best = max(res["options"], key=lambda o: float(o.get("net_profit_per_qtl") or 0))
             if best.get("sell_at") in SUPPORTED_SELL_MANDIS and best.get("net_profit_per_qtl", 0) > 0:
@@ -840,7 +1010,9 @@ def _chips(f, r, out) -> list:
         tgt = f.get("target") or _best_sell_mandi(r) or "Delhi"
         return [r.chip("fu_wait"), r.chip("fu_cost", mandi=r.n(tgt)), r.chip("fu_trend", crop=c)]
     if intent in ("sell_or_wait", "storage") and c:
-        return [r.chip("fu_where_crop", crop=c), r.chip("fu_freight", mandi=r.n(f.get("target") or "Delhi"))]
+        split = any(x["tool"] == "get_split_sale" for x in r.results)
+        return [r.chip("fu_where_crop", crop=c), r.chip("fu_wait7" if split else "fu_split"),
+                r.chip("fu_freight", mandi=r.n(f.get("target") or _best_sell_mandi(r) or "Delhi"))]
     if intent == "cost":
         chips = [r.chip("fu_where_crop", crop=c)] if c else [r.chip("fu_where")]
         chips.append(r.chip("fu_fee") if f.get("sub") != "fee" else r.chip("fu_freight", mandi=r.n("Delhi")))

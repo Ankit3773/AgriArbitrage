@@ -113,7 +113,7 @@ def tool_transport_quote(quantity_qtl: float = 10, from_mandi: str = "Amritsar",
     """Vehicle tier, approximate freight, per-quintal cost and the assumptions for one trip."""
     from chat_scope import canonical_mandi
     try:
-        qty = float(quantity_qtl or 10)
+        qty = float(10 if quantity_qtl is None else quantity_qtl)
     except (TypeError, ValueError):
         return {"error": "quantity_qtl must be a number of quintals."}
     if qty <= 0:
