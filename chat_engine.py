@@ -1079,7 +1079,9 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
         return {"reply": t(lang, "empty"), "tools_used": [], "lang": lang}
 
     safe_history = []
-    for m in history[-MAX_HISTORY_MSGS:]:
+    for m in (history if isinstance(history, list) else [])[-MAX_HISTORY_MSGS:]:
+        if not isinstance(m, dict):  # a malformed request: skip the entry, still answer
+            continue
         role = m.get("role", "")
         content = m.get("content", "")
         if role in ("user", "assistant") and isinstance(content, str):
