@@ -1126,7 +1126,7 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
             # free-form questions (never a canned menu) and the selling decisions go to the provider chain
             # (Gemini -> Groq) with tools; details taken from the conversation are spelled out for it.
             out = _provider_answer(_with_slots(frame, message, lang), safe_history, lang, data_source, None)
-            if out.get("provider") in ("gemini", "groq") and (
+            if out.get("provider") in ("gemini", "groq") and not _foreign_script(out.get("reply"), lang) and (
                     len((out.get("reply") or "").split()) <= LLM_MAX_WORDS or frame.get("intent") not in SELL_INTENTS):
                 out["intent"] = frame.get("intent")
                 out["_ctx"] = ctx
@@ -1154,6 +1154,21 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
     out = _provider_answer(message, safe_history, lang, data_source, flow)
     out["_ctx"] = ctx
     return out
+
+
+_SCRIPTS = {"en": ("LATIN", "DEVANAGARI", "GURMUKHI"), "hi": ("LATIN", "DEVANAGARI"), "pa": ("LATIN", "GURMUKHI")}
+
+
+def _foreign_script(reply, lang) -> bool:
+    """True if an LLM reply has letters from another script (seen: Gujarati / Georgian letters inside
+    Gemini's Punjabi). Such a reply is replaced by the offline answer, so the screen and the voice stay clean."""
+    import unicodedata
+    ok = _SCRIPTS.get(lang or "en", _SCRIPTS["en"])
+    for ch in reply or "":
+        if ch.isalpha() and not unicodedata.name(ch, "").startswith(ok):
+            logging.warning(f"[chat] LLM reply has a {lang}-foreign letter {ch!r}; using the offline answer")
+            return True
+    return False
 
 
 _COMMODITY_INTENTS = ("price_today", "mandi_overview", "compare", "trend", "unclear")
