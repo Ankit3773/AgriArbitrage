@@ -8,7 +8,7 @@ stay the same is the shape of each answer (marked "Check").
 ## Before the demo (10 minutes earlier)
 
 1. `cd` into the project folder, then `source .venv/bin/activate`.
-2. `python3 -m pytest` should report all tests passing (429 on 2026-12-04). Do not add `-q`: pytest.ini already has it, and `-qq` hides the count.
+2. `python3 -m pytest` should report all tests passing (430 on 2026-12-04). Do not add `-q`: pytest.ini already has it, and `-qq` hides the count.
 3. `python3 dashboard.py` and open http://localhost:8000 in **Chrome**. Chrome is needed for the mic.
 4. Open the chat (🌾 button). **Set the language picker to हिंदी** (the reply language follows the picker, not the
    script you type). Allow the microphone once. Turn on 🔊 read-aloud.
