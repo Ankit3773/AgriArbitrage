@@ -8,7 +8,7 @@ stay the same is the shape of each answer (marked "Check").
 ## Before the demo (10 minutes earlier)
 
 1. `cd` into the project folder, then `source .venv/bin/activate`.
-2. `python3 -m pytest -q` should report all tests passing (427 on 2026-12-03).
+2. `python3 -m pytest` should report all tests passing (429 on 2026-12-04). Do not add `-q`: pytest.ini already has it, and `-qq` hides the count.
 3. `python3 dashboard.py` and open http://localhost:8000 in **Chrome**. Chrome is needed for the mic.
 4. Open the chat (🌾 button). Allow the microphone once. Turn on 🔊 read-aloud.
 5. Ask one warm-up question so the live price cache is filled (for example "aloo ka bhav").
@@ -136,8 +136,12 @@ straight from the tools, so the Gemini score mostly measures the same determinis
 - **MSP:** only wheat (₹2,585, RMS 2026-27) is saved. The official DES MSP statement could not be downloaded
   (desagri.gov.in timed out), so the ₹2,585 is not yet checked against it. Paddy, maize, mustard and the other
   crops get "not in the statement I have saved", never a number. `python3 fetch_msp.py` retries the download.
-- **Forecast quality:** on the real data the tuned Gradient Boosting has a MAPE of about 15.9%. The naive "same as
-  last price" baseline is better, at 11.9% (`results/table_model_comparison.csv`). So "sell or wait" advice only says
+- **Forecast quality:** the model the pipeline picks (and the dashboard shows) is **tuned Ridge, MAPE 13.6%** for a
+  3-day-ahead forecast (13.59% in `results/table_model_comparison.csv` / `progress_summary.txt`; 13.63% in
+  `table_model_comparison_by_horizon.csv`, which the chat uses as the "usual error"). The 15.9% figure is tuned
+  Gradient Boosting / Random Forest, which were not picked. The naive "same as last price" baseline has a **lower**
+  MAPE, 11.9% (12.9% in the by-horizon table); Ridge only wins on RMSE (272 vs 293) and R² (0.56 vs 0.50), i.e. it
+  cuts the big misses but not the typical miss. So "sell or wait" advice only says
   "wait" when the expected gain is bigger than the model's usual error. Only a 3-day forecast is saved; 7 and
   15 days are answered with a break-even price rise, not a forecast. Wheat at most Punjab mandis, and all of
   Phagwara, are excluded for too little real data.
