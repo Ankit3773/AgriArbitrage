@@ -21,13 +21,13 @@ WHEAT_CASE = {  # (first message, follow-up, words that must be in the first rep
     # Short farmer-style reply: status, the best nearby mandi with the total, MSP (the card has every market).
     "en": ("100 quintal gehun Amritsar se bechna hai", "nearest mandi batao",
            ["Amritsar: no current Wheat trade (last ₹2,590 on 25 May 2026, Majitha APMC).",
-            "Best nearby: Delhi", "for 100 quintal", "Wheat MSP (RMS 2026-27): ₹2,585/qtl", "April–June"]),
+            "Best nearby: Delhi", "for 100 quintal", "Wheat MSP (RMS 2026-27): ₹2,585/qtl", "starts in April", "by June"]),
     "hi": ("अमृतसर से 100 क्विंटल गेहूं बेचना है", "नज़दीकी मंडी बताओ",
            ["अमृतसर: अभी गेहूं का कारोबार नहीं (आख़िरी भाव ₹2,590, 25 मई 2026, Majitha APMC)।",
-            "सबसे अच्छा: दिल्ली", "100 क्विंटल के", "गेहूं का MSP (RMS 2026-27): ₹2,585/क्विंटल", "अप्रैल–जून"]),
+            "सबसे अच्छा: दिल्ली", "100 क्विंटल के", "गेहूं का MSP (RMS 2026-27): ₹2,585/क्विंटल", "अप्रैल में शुरू", "जून तक"]),
     "pa": ("ਅੰਮ੍ਰਿਤਸਰ ਤੋਂ 100 ਕੁਇੰਟਲ ਕਣਕ ਵੇਚਣੀ ਹੈ", "ਨੇੜੇ ਦੀ ਮੰਡੀ ਦੱਸੋ",
            ["ਅੰਮ੍ਰਿਤਸਰ: ਹਾਲੇ ਕਣਕ ਦਾ ਵਪਾਰ ਨਹੀਂ (ਆਖ਼ਰੀ ਭਾਅ ₹2,590, 25 ਮਈ 2026, Majitha APMC)।",
-            "ਸਭ ਤੋਂ ਵਧੀਆ: ਦਿੱਲੀ", "100 ਕੁਇੰਟਲ ਦੇ", "ਕਣਕ ਦਾ MSP (RMS 2026-27): ₹2,585/ਕੁਇੰਟਲ", "ਅਪ੍ਰੈਲ–ਜੂਨ"]),
+            "ਸਭ ਤੋਂ ਵਧੀਆ: ਦਿੱਲੀ", "100 ਕੁਇੰਟਲ ਦੇ", "ਕਣਕ ਦਾ MSP (RMS 2026-27): ₹2,585/ਕੁਇੰਟਲ", "ਅਪ੍ਰੈਲ ਵਿੱਚ ਸ਼ੁਰੂ", "ਜੂਨ ਤੱਕ"]),
 }
 
 

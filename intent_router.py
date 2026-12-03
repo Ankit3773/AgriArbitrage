@@ -201,8 +201,9 @@ ALL_MANDIS_WORDS = ["sab mandi", "sabhi mandi", "all mandi", "har mandi", "every
 COST_KINDS = [
     ("loading", ["loading", "unloading", "palledari", "palledaari", "hammali", "लोडिंग", "पल्लेदारी", "हम्माली",
                  "ਲੋਡਿੰਗ", "ਪੱਲੇਦਾਰੀ"]),
-    ("fee", ["fee", "fees", "fis", "commission", "aadhat", "arhat", "aarhat", "फीस", "फ़ीस", "कमीशन", "आढ़त",
-             "ਫੀਸ", "ਫ਼ੀਸ", "ਕਮਿਸ਼ਨ", "ਆੜ੍ਹਤ"]),
+    ("commission", ["commission", "aadhat", "aadhti", "arhat", "aarhat", "arhtiya", "arhatiya", "aarhti", "arhti",
+                    "dalali", "dalaali", "कमीशन", "आढ़त", "आढ़ती", "आढ़तिया", "दलाली", "ਕਮਿਸ਼ਨ", "ਆੜ੍ਹਤ", "ਦਲਾਲੀ"]),
+    ("fee", ["fee", "fees", "fis", "फीस", "फ़ीस", "ਫੀਸ", "ਫ਼ੀਸ"]),
     ("vehicle", ["gaadi", "gadi", "truck", "vehicle", "tempo", "trolley", "tractor", "गाड़ी", "गाडी", "ट्रक",
                  "टेम्पो", "ट्रॉली", "ਗੱਡੀ", "ਟਰੱਕ", "ਟਰਾਲੀ", "ਟੈਂਪੂ"]),
     ("spoilage", ["kharab", "kharaab", "spoil", "damage", "sad ja", "galna", "nuksan raste", "खराब", "ख़राब",

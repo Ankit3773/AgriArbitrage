@@ -18,7 +18,7 @@ shows EVERY level that has data, each with its date and source:
      total for the farmer's quantity with the chat's cost model (live_sell.sell_today_costs:
      freight Rs/qtl/km from config.py, 2% mandi fee, loading, crop_costs.py transit loss).
      The best net is recommended.
-  4. Wheat only: MSP reference Rs 2,585/qtl (RMS 2026-27) with a note that Punjab mandis buy wheat
+  4. Wheat only: MSP reference from msp_official.json (msp_data.py) with a note that Punjab mandis buy wheat
      mostly at MSP during procurement (April-June). config.py still has the old 2,275 (not edited).
   5. Truly nothing: say so once, list what has data, and offer a tap chip for the nearest option.
 
@@ -59,11 +59,16 @@ MAX_DISTRICT_MARKETS = 6
 MAX_LIVE_MARKETS = 5
 ROAD_FACTOR = 1.25      # road km ~ 1.25 x straight-line km (live markets placed by district HQ)
 
-# Wheat MSP, Rabi Marketing Season 2026-27 (chat layer constant; config.py still has 2,275 from an older season).
-WHEAT_MSP_RS_QTL = 2585
-WHEAT_MSP_SEASON = "RMS 2026-27"
-WHEAT_MSP_SOURCE = "DES MSP statement; PIB, Oct 2025"
-WHEAT_PROCUREMENT_MONTHS = (4, 6)   # April-June
+# Wheat MSP and procurement months: one sourced copy in msp_official.json (msp_data.py), 2026-12-03.
+# config.py still has 2,275 from an older season; the chat does not use it.
+import msp_data as _msp  # noqa: E402
+
+_WHEAT = _msp.msp_for("Wheat") or {}
+WHEAT_MSP_RS_QTL = _WHEAT.get("msp_rs_qtl")
+WHEAT_MSP_SEASON = _WHEAT.get("season") or ""
+WHEAT_MSP_SOURCE = _WHEAT.get("source_short") or _WHEAT.get("source") or ""
+_PROC = _msp.procurement("Wheat") or {}
+WHEAT_PROCUREMENT_MONTHS = (_PROC.get("start_month") or 4, _PROC.get("bulk_end_month") or 6)
 
 # Agmarknet uses these state names for a config.py mandi's state.
 _STATE_ALIASES = {"Delhi": ["NCT of Delhi"], "Chandigarh": ["Chandigarh"]}

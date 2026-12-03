@@ -759,6 +759,8 @@ def cost(f, r, message, history):
     def route_items(with_total):
         return ", ".join(f"{r.n(x['mandi'])} {_money(x['freight_total_rs'] if with_total else x['freight_rs_per_qtl'])}"
                          f" ({x['distance_km']} {t(L, 'km_u')})" for x in routes)
+    if sub == "commission":
+        return _compose(t(L, "co_commission"), [t(L, "co_commission2", mandi=r.n(origin), **rate)])
     if sub == "fee":
         return _compose(t(L, "co_fee", **rate), [t(L, "co_fee2", **rate)])
     if sub == "loading":
@@ -842,18 +844,31 @@ def _route_cost(f, r, crop, origin, target, qty):
 
 # ── MSP, mandi info ──────────────────────────────────────────────────────────
 def msp(f, r, message, history):
-    import general_chat
-    import nearest_mandi as nm
+    """MSP only from msp_official.json (msp_data); a crop that is not saved there gets no number."""
+    import msp_data
     L, sub = r.lang, f.get("sub") or "rate"
-    crop = f.get("crop") if f.get("src", {}).get("crop") == "message" else None
-    kw = dict(msp=_money(nm.WHEAT_MSP_RS_QTL), season=nm.WHEAT_MSP_SEASON)
-    if crop and crop != "Wheat":
+    asked = msp_data.find_msp_crop(message)
+    crop = asked or (f.get("crop") if f.get("src", {}).get("crop") == "message" else None)
+    res = r.call("get_msp", msp_data.tool_get_msp, crop=crop or "Wheat")
+    if crop in ("Potato", "Onion", "Tomato"):
         return t(L, "msp_crop_none", crop=r.n(crop))
+    if crop and crop != "Wheat":
+        return msp_not_saved(crop, L)
+    if not res.get("available"):
+        return msp_not_saved("Wheat", L)
+    kw = dict(msp=_money(res["msp_rs_qtl"]), season=res.get("season") or "")
     if sub == "procurement":
-        return _compose(t(L, "msp_proc", **kw), [t(L, "msp_proc2")])
+        return _compose(t(L, "msp_proc", **kw), [t(L, "msp_proc_src")])
     if sub == "where":
-        return _compose(t(L, "msp_where", **kw), [t(L, "msp_proc2")])
+        return _compose(t(L, "msp_where", **kw), [t(L, "msp_proc_src")])
+    import general_chat
     return general_chat.msp_reply(crop, L)
+
+
+def msp_not_saved(crop, L) -> str:
+    import msp_data
+    return _compose(t(L, "msp_not_saved", crop=msp_data.crop_name(crop, L)),
+                    [t(L, "msp_not_saved2", kcc=msp_data.kcc_number())])
 
 
 def mandi_info(f, r, message, history):
@@ -935,12 +950,18 @@ def smalltalk(f, r, message, history, out):
 
 
 def out_of_scope(f, r, message, history, out):
+    """Disease / seed / fertiliser / loan / insurance / scheme: one polite line + Kisan Call Centre + a prices chip."""
+    import msp_data
     L, sub = r.lang, f.get("sub") or "politics"
-    ex, out["followups"] = _examples(r, history)
-    lines = [t(L, f"oos_{sub}")]
-    if sub not in ("politics", "joke"):
-        lines.append(t(L, "oos_tail"))
-    return "\n".join(lines)
+    ex, chips = _examples(r, history)
+    if sub in ("politics", "joke", "weather"):
+        out["followups"] = chips
+        return t(L, f"oos_{sub}")
+    mandi = f.get("place") if f.get("place") in SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS else \
+        (f.get("origin") or DEFAULT_BUY_MANDI)
+    first = r.chip("fu_prices_in", mandi=r.n(mandi))
+    out["followups"] = [first] + [c for c in chips if c.get("text") != first.get("text")][:2]
+    return "\n".join([t(L, "oos_line", topic=t(L, f"oos_t_{sub}")), t(L, "oos_kcc", kcc=msp_data.kcc_number())])
 
 
 def unclear(f, r, message, history, out):

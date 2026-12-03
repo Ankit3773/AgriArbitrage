@@ -1136,7 +1136,7 @@ _FARMER_TEMPLATES = {
         "ov2_more": " +{n} more",
         "ov2_costly": "⬆️ **Costliest today: {crop}, {price}/{u}** ({market}, {date}).",
         "ov2_none": "No prices from {mandi} on record right now.",
-        "mi_your": "your local",
+        "mi_your": "local",
         "pt_live": "{icon} **{crop} at {mandi}: {price}/{u}** today ({market}, {date}).",
         "pt_last": "{icon} **{crop} at {mandi}: {price}/{u}**, last reported on {date} ({market}). No trade reported today.",
         "pt_range": "Today's range: {lo}–{hi}/{u}.",
@@ -1743,3 +1743,56 @@ _SALE_TEMPLATES = {
 }
 for _lg in LANGS:
     TEMPLATES[_lg].update(_SALE_TEMPLATES[_lg])
+
+# ── Official sources (2026-12-03): MSP only from the saved DES statement (msp_official.json, msp_data.py),
+#    wheat procurement season with its PTI source, out-of-scope = one line + Kisan Call Centre, honest
+#    "not in our data" for mandi timings / holidays / arhtiya commission. ──
+_OFFICIAL_TEMPLATES = {
+    "en": {
+        "nf_msp": "🌾 Wheat MSP ({season}): {msp}/qtl. Government buying starts in April; the bulk is done by June. Source: {source}.",
+        "msp_saved": "🌾 **{crop} MSP ({season}): {msp}/{u}.** Source: {source}.",
+        "msp_not_saved": "I don't have {crop}'s MSP: it is not in the official MSP statement I have saved, so I won't guess a number.",
+        "msp_not_saved2": "Check the DES MSP statement on desagri.gov.in, or call Kisan Call Centre {kcc} (toll-free).",
+        "msp_proc": "🌾 **Government wheat buying starts in April; the bulk is done by June**, at MSP **{msp}/{u}** ({season}).",
+        "msp_proc_src": "Source: PTI reports (15 Apr and 20 May 2025). I don't have this year's exact opening date: ask your mandi office.",
+        "msp_where": "🌾 **Sell wheat at MSP {msp}/{u}** at your nearest Punjab mandi or purchase centre; buying starts in April and the bulk is done by June ({season}).",
+        "oos_line": "Sorry, I'm only for mandi prices and selling, so I can't advise on {topic}.",
+        "oos_kcc": "Please call Kisan Call Centre {kcc} (toll-free) for this.",
+        "oos_t_disease": "crop diseases or medicines", "oos_t_seed": "seeds", "oos_t_fertilizer": "fertiliser",
+        "oos_t_loan": "loans", "oos_t_insurance": "crop insurance", "oos_t_scheme": "government schemes",
+        "co_commission": "I don't have the arhtiya (commission agent) commission: it is not in our data, so I won't guess it.",
+        "co_commission2": "Please ask at the {mandi} mandi office (market committee). Our cost model counts only the {fee}% mandi fee and ₹{load}/{u} loading.",
+    },
+    "hi": {
+        "nf_msp": "🌾 गेहूं का MSP ({season}): {msp}/क्विंटल। सरकारी खरीद अप्रैल में शुरू होती है; ज़्यादातर खरीद जून तक हो जाती है। स्रोत: {source}।",
+        "msp_saved": "🌾 **{crop} का MSP ({season}): {msp}/{u}।** स्रोत: {source}।",
+        "msp_not_saved": "{crop} का MSP मेरे पास नहीं है: यह मेरे पास रखी सरकारी MSP सूची में नहीं है, इसलिए मैं अंदाज़े से कोई भाव नहीं बताऊँगा।",
+        "msp_not_saved2": "desagri.gov.in पर DES की MSP सूची देखें, या किसान कॉल सेंटर {kcc} (टोल-फ़्री) पर फ़ोन करें।",
+        "msp_proc": "🌾 **गेहूं की सरकारी खरीद अप्रैल में शुरू होती है; ज़्यादातर खरीद जून तक हो जाती है**, MSP **{msp}/{u}** पर ({season})।",
+        "msp_proc_src": "स्रोत: PTI की ख़बरें (15 अप्रैल और 20 मई 2025)। इस साल खरीद शुरू होने की पक्की तारीख मेरे पास नहीं है: अपने मंडी दफ़्तर से पूछें।",
+        "msp_where": "🌾 **गेहूं MSP {msp}/{u} पर बेचें**: अपनी नज़दीकी पंजाब मंडी या खरीद केंद्र पर; खरीद अप्रैल में शुरू होती है और ज़्यादातर जून तक हो जाती है ({season})।",
+        "oos_line": "माफ़ कीजिए, मैं सिर्फ़ मंडी भाव और फसल बेचने में मदद करता हूँ, इसलिए {topic} पर सलाह नहीं दे सकता।",
+        "oos_kcc": "इसके लिए किसान कॉल सेंटर {kcc} (टोल-फ़्री) पर फ़ोन करें।",
+        "oos_t_disease": "फसल की बीमारी या दवाई", "oos_t_seed": "बीज", "oos_t_fertilizer": "खाद",
+        "oos_t_loan": "लोन", "oos_t_insurance": "फसल बीमा", "oos_t_scheme": "सरकारी योजनाओं",
+        "co_commission": "आढ़ती का कमीशन मेरे पास नहीं है: यह हमारे डेटा में नहीं है, इसलिए मैं अंदाज़ा नहीं लगाऊँगा।",
+        "co_commission2": "{mandi} मंडी दफ़्तर (मार्केट कमेटी) से पूछें। हमारे हिसाब में सिर्फ़ {fee}% मंडी फीस और ₹{load}/{u} लदाई जुड़ती है।",
+    },
+    "pa": {
+        "nf_msp": "🌾 ਕਣਕ ਦਾ MSP ({season}): {msp}/ਕੁਇੰਟਲ। ਸਰਕਾਰੀ ਖਰੀਦ ਅਪ੍ਰੈਲ ਵਿੱਚ ਸ਼ੁਰੂ ਹੁੰਦੀ ਹੈ; ਜ਼ਿਆਦਾਤਰ ਖਰੀਦ ਜੂਨ ਤੱਕ ਹੋ ਜਾਂਦੀ ਹੈ। ਸਰੋਤ: {source}।",
+        "msp_saved": "🌾 **{crop} ਦਾ MSP ({season}): {msp}/{u}।** ਸਰੋਤ: {source}।",
+        "msp_not_saved": "{crop} ਦਾ MSP ਮੇਰੇ ਕੋਲ ਨਹੀਂ ਹੈ: ਇਹ ਮੇਰੇ ਕੋਲ ਰੱਖੀ ਸਰਕਾਰੀ MSP ਸੂਚੀ ਵਿੱਚ ਨਹੀਂ, ਇਸ ਲਈ ਮੈਂ ਅੰਦਾਜ਼ੇ ਨਾਲ ਕੋਈ ਭਾਅ ਨਹੀਂ ਦੱਸਾਂਗਾ।",
+        "msp_not_saved2": "desagri.gov.in 'ਤੇ DES ਦੀ MSP ਸੂਚੀ ਵੇਖੋ, ਜਾਂ ਕਿਸਾਨ ਕਾਲ ਸੈਂਟਰ {kcc} (ਟੋਲ-ਫ਼ਰੀ) 'ਤੇ ਫ਼ੋਨ ਕਰੋ।",
+        "msp_proc": "🌾 **ਕਣਕ ਦੀ ਸਰਕਾਰੀ ਖਰੀਦ ਅਪ੍ਰੈਲ ਵਿੱਚ ਸ਼ੁਰੂ ਹੁੰਦੀ ਹੈ; ਜ਼ਿਆਦਾਤਰ ਖਰੀਦ ਜੂਨ ਤੱਕ ਹੋ ਜਾਂਦੀ ਹੈ**, MSP **{msp}/{u}** 'ਤੇ ({season})।",
+        "msp_proc_src": "ਸਰੋਤ: PTI ਦੀਆਂ ਖ਼ਬਰਾਂ (15 ਅਪ੍ਰੈਲ ਅਤੇ 20 ਮਈ 2025)। ਇਸ ਸਾਲ ਖਰੀਦ ਸ਼ੁਰੂ ਹੋਣ ਦੀ ਪੱਕੀ ਤਾਰੀਖ਼ ਮੇਰੇ ਕੋਲ ਨਹੀਂ: ਆਪਣੇ ਮੰਡੀ ਦਫ਼ਤਰ ਤੋਂ ਪੁੱਛੋ।",
+        "msp_where": "🌾 **ਕਣਕ MSP {msp}/{u} 'ਤੇ ਵੇਚੋ**: ਆਪਣੀ ਨੇੜਲੀ ਪੰਜਾਬ ਮੰਡੀ ਜਾਂ ਖਰੀਦ ਕੇਂਦਰ ਵਿੱਚ; ਖਰੀਦ ਅਪ੍ਰੈਲ ਵਿੱਚ ਸ਼ੁਰੂ ਹੁੰਦੀ ਹੈ ਅਤੇ ਜ਼ਿਆਦਾਤਰ ਜੂਨ ਤੱਕ ਹੋ ਜਾਂਦੀ ਹੈ ({season})।",
+        "oos_line": "ਮਾਫ਼ ਕਰਨਾ, ਮੈਂ ਸਿਰਫ਼ ਮੰਡੀ ਭਾਅ ਅਤੇ ਫ਼ਸਲ ਵੇਚਣ ਵਿੱਚ ਮਦਦ ਕਰਦਾ ਹਾਂ, ਇਸ ਲਈ {topic} ਬਾਰੇ ਸਲਾਹ ਨਹੀਂ ਦੇ ਸਕਦਾ।",
+        "oos_kcc": "ਇਸ ਲਈ ਕਿਸਾਨ ਕਾਲ ਸੈਂਟਰ {kcc} (ਟੋਲ-ਫ਼ਰੀ) 'ਤੇ ਫ਼ੋਨ ਕਰੋ।",
+        "oos_t_disease": "ਫ਼ਸਲ ਦੀ ਬਿਮਾਰੀ ਜਾਂ ਦਵਾਈ", "oos_t_seed": "ਬੀਜ", "oos_t_fertilizer": "ਖਾਦ",
+        "oos_t_loan": "ਲੋਨ", "oos_t_insurance": "ਫ਼ਸਲ ਬੀਮੇ", "oos_t_scheme": "ਸਰਕਾਰੀ ਯੋਜਨਾਵਾਂ",
+        "co_commission": "ਆੜ੍ਹਤੀ ਦਾ ਕਮਿਸ਼ਨ ਮੇਰੇ ਕੋਲ ਨਹੀਂ ਹੈ: ਇਹ ਸਾਡੇ ਡਾਟੇ ਵਿੱਚ ਨਹੀਂ, ਇਸ ਲਈ ਮੈਂ ਅੰਦਾਜ਼ਾ ਨਹੀਂ ਲਾਵਾਂਗਾ।",
+        "co_commission2": "{mandi} ਮੰਡੀ ਦਫ਼ਤਰ (ਮਾਰਕੀਟ ਕਮੇਟੀ) ਤੋਂ ਪੁੱਛੋ। ਸਾਡੇ ਹਿਸਾਬ ਵਿੱਚ ਸਿਰਫ਼ {fee}% ਮੰਡੀ ਫੀਸ ਅਤੇ ₹{load}/{u} ਲਦਾਈ ਜੁੜਦੀ ਹੈ।",
+    },
+}
+for _lg in LANGS:
+    TEMPLATES[_lg].update(_OFFICIAL_TEMPLATES[_lg])

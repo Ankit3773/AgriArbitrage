@@ -1,0 +1,60 @@
+{
+  "_about": "Official reference values for the chat (msp_data.py). Every value carries its source. Add an MSP only after reading it in the DES statement; never from memory. A crop that is not listed here gets 'not in the statement I have saved'.",
+  "msp": {
+    "statement": {
+      "title": "Minimum Support Price (Marketing Season-wise) (Rs/quintal)",
+      "publisher": "Directorate of Economics & Statistics (DES), Ministry of Agriculture & Farmers Welfare",
+      "page_url": "https://desagri.gov.in/statistics-type/latest-minimum-support-price-msp-statement/",
+      "file_url": "https://desagri.gov.in/wp-content/uploads/2025/12/MSP-Statement_English_As-on-12.12.2025.pdf",
+      "as_on": null,
+      "downloaded": false,
+      "download_attempts": [
+        {
+          "date": "2026-12-03",
+          "result": "desagri.gov.in and the PDF timed out from this network (curl 20-60 s, browser, web fetch); the Internet Archive copy was offline too"
+        }
+      ],
+      "how_to_update": "python3 fetch_msp.py (or save the PDF by hand into sources/), read the statement, then fill 'crops' with value, season and as_on, and set downloaded true"
+    },
+    "crops": {
+      "Wheat": {
+        "msp_rs_qtl": 2585,
+        "season": "RMS 2026-27",
+        "source_short": "Govt. of India (PIB), Oct 2025",
+        "source": "RMS 2026-27 MSP announced Oct 2025 (PIB); value confirmed in the project brief of 2026-12-03",
+        "from_des_statement": false,
+        "note": "Kept from the earlier chat constant (nearest_mandi.py) until the DES statement can be downloaded and checked."
+      }
+    }
+  },
+  "procurement": {
+    "Wheat": {
+      "start_month": 4,
+      "bulk_end_month": 6,
+      "summary": "Wheat procurement starts in April; the bulk is done by June.",
+      "exact_dates": null,
+      "sources": [
+        {
+          "publisher": "PTI (via The Week)",
+          "date": "2025-04-15",
+          "url": "https://www.theweek.in/wire-updates/business/2025/04/15/dcm95-biz-agri-wheat.html",
+          "quote": "The government has purchased about 6 million tonne of wheat so far in the 2025-26 marketing season that began on April 1, a food ministry official said on Tuesday."
+        },
+        {
+          "publisher": "PTI (via The Week)",
+          "date": "2025-05-20",
+          "url": "https://www.theweek.in/wire-updates/business/2025/05/20/del38-biz-wheat-joshi.html",
+          "quote": "Bulk of procurement takes place during April-June period."
+        }
+      ]
+    }
+  },
+  "helplines": {
+    "kisan_call_centre": {
+      "number": "1800-180-1551",
+      "toll_free": true,
+      "source": "Kisan Call Centre number as listed on mkisan.gov.in (project brief, 2026-12-03)",
+      "source_url": "https://mkisan.gov.in/"
+    }
+  }
+}

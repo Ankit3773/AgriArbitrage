@@ -1004,6 +1004,12 @@ STRICT RULES:
    quantity get_transport_quote. Give ONE recommendation with the total money amount first ("Sabse accha: X,
    aapko lagbhag ₹Y milenge (₹Z/qtl). Local mein ₹W."), ALWAYS the local option, then the reason in one line.
    A forecast is a model estimate: say so and give its ± error. If weather is set, add one rain warning line.
+18. OFFICIAL FACTS: never state an MSP, procurement date, helpline or mandi fact that no tool returned. MSP only
+   from get_mandi_overview's msp (saved from the official DES statement); for any other crop say it is not in
+   the statement you have saved. Wheat procurement: starts in April, bulk done by June; no exact dates. For
+   disease, seeds, fertiliser, loans, insurance or schemes say in one line that you are only for mandi prices
+   and selling, and refer to Kisan Call Centre 1800-180-1551 (toll-free). Arhtiya commission, mandi timings and
+   holidays are not in our data: say so and suggest the mandi office; never guess.
 """
 
 
@@ -1082,7 +1088,8 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
     # ── Supported scope (config.py crops/mandis only) ────────────────────────
     data_source = get_data_source()
     scoped = scope_check(message, lang)
-    other = _commodity_answer(message, safe_history, lang, data_source, scoped)
+    other = _msp_answer(message, safe_history, lang, data_source, scoped) or \
+        _commodity_answer(message, safe_history, lang, data_source, scoped)
     if other:
         return other
     if scoped:
@@ -1150,6 +1157,34 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
 
 
 _COMMODITY_INTENTS = ("price_today", "mandi_overview", "compare", "trend", "unclear")
+
+
+def _msp_answer(message, safe_history, lang, data_source, scoped):
+    """
+    An MSP question about a crop outside our 4 (paddy, maize, mustard ...): the MSP only if it is saved from the
+    official DES statement (msp_official.json), else "not in the statement I have saved" (never a number from
+    memory). Runs before the scope reply, which would otherwise say the crop is not supported.
+    """
+    if not scoped:
+        return None
+    try:
+        import general_chat
+        import msp_data
+        from chat_scope import find_crops
+        crop = msp_data.find_msp_crop(message)
+        if not crop or find_crops(message) or not general_chat.asks_msp(message):
+            return None
+        import farmer_answers
+        import intent_router
+        frame = dict(intent_router.understand(message, [], lang, None), intent="msp", crop=None, ask=None)
+        res = farmer_answers.answer(frame, message, safe_history, lang)
+    except Exception as e:  # never block the normal path
+        logging.warning(f"msp answer skipped: {e}")
+        return None
+    return {"reply": res["reply"], "tools_used": res["tools_used"], "tool_results": res["tool_results"],
+            "provider": "offline", "lang": lang, "data_source": data_source, "card": None, "options": None,
+            "pending": None, "followups": res["followups"], "intent": "msp",
+            "_ctx": {"raw_message": message, "safe_history": safe_history, "lang": lang, "data_source": data_source}}
 
 
 def _commodity_answer(message, safe_history, lang, data_source, scoped):
