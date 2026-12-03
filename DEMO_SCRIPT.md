@@ -10,7 +10,8 @@ stay the same is the shape of each answer (marked "Check").
 1. `cd` into the project folder, then `source .venv/bin/activate`.
 2. `python3 -m pytest` should report all tests passing (429 on 2026-12-04). Do not add `-q`: pytest.ini already has it, and `-qq` hides the count.
 3. `python3 dashboard.py` and open http://localhost:8000 in **Chrome**. Chrome is needed for the mic.
-4. Open the chat (🌾 button). Allow the microphone once. Turn on 🔊 read-aloud.
+4. Open the chat (🌾 button). **Set the language picker to हिंदी** (the reply language follows the picker, not the
+   script you type). Allow the microphone once. Turn on 🔊 read-aloud.
 5. Ask one warm-up question so the live price cache is filled (for example "aloo ka bhav").
 6. Check the badge in the chat header. It should say **real data**.
 7. Keep this file open on a second screen or a phone.
