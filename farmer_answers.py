@@ -107,9 +107,14 @@ def _crop_rows(ov, crop):
     return [o for o in ov.get("our_crops") or [] if o.get("crop") == crop]
 
 
+def _today_row(row) -> bool:
+    """Live feed row dated today. The feed can still carry yesterday's rows, which must not be called "today"."""
+    return row.get("source") == "live" and not row.get("days_old")
+
+
 def _price_line(r, crop, mandi, row) -> str:
     L = r.lang
-    key = "pt_live" if row.get("source") == "live" else "pt_last"
+    key = "pt_live" if _today_row(row) else "pt_last"
     return t(L, key, icon=ICONS.get(crop, "🌱"), crop=r.n(crop), mandi=r.n(mandi), price=_money(row["price_rs_qtl"]),
              market=row.get("market", ""), date=_date(row.get("date"), L))
 
@@ -186,7 +191,7 @@ def price_today(f, r, message, history):
     live = [b for b in best if b[1].get("source") == "live"]
     pool = live or best
     m0, row0 = max(pool, key=lambda b: b[1]["price_rs_qtl"])
-    if row0.get("source") == "live":
+    if _today_row(row0):
         head = t(L, "pt_multi_head", icon=ICONS.get(crop, "🌱"), crop=r.n(crop), price=_money(row0["price_rs_qtl"]),
                  mandi=r.n(m0), market=row0.get("market", ""), date=_date(row0.get("date"), L))
     else:
@@ -298,7 +303,7 @@ def compare(f, r, message, history):
                 head = t(L, "cmp_same", icon=ICONS[crop], crop=r.n(crop), price=_money(ra["price_rs_qtl"]),
                          a=r.n(a), b=r.n(b))
             else:
-                live = all(x.get("source") == "live" for x in (hi_r, lo_r))
+                live = all(_today_row(x) for x in (hi_r, lo_r))
                 head = t(L, "cmp_crop" if live else "cmp_crop_last", icon=ICONS[crop], crop=r.n(crop), hi_m=r.n(hi_r["mandi"]),
                          hi_p=_money(hi_r["price_rs_qtl"]), lo_m=r.n(lo_r["mandi"]), lo_p=_money(lo_r["price_rs_qtl"]),
                          diff=_money(diff))
@@ -349,7 +354,7 @@ def commodity_price(f, r, message, history, commodity):
     prices = res.get("prices") or []
     if prices:
         top = prices[0]
-        head = t(L, "mp_head", icon="🥬", crop=name, mandi=r.n(place), price=_money(top["price_rs_qtl"]),
+        head = t(L, "mp_head" if _today_row(top) else "pt_last", icon="🥬", crop=name, mandi=r.n(place), price=_money(top["price_rs_qtl"]),
                  market=top["market"], date=_date(top["date"], L))
         details = []
         if top.get("min_rs_qtl") and top.get("min_rs_qtl") != top.get("max_rs_qtl"):
