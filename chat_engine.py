@@ -871,10 +871,13 @@ STRICT RULES:
    farmer's language and script. No English jargon in Hindi/Punjabi: say "kharcha ke baad bachat" (बचत / ਬਚਤ),
    not "net profit"; "bhada" (भाड़ा / ਭਾੜਾ), not "freight". Use get_price_trend for up/down questions and
    get_cost_info for freight, fee, loading, spoilage and vehicle questions.
-16. MORE MARKET TOOLS: get_price for the price of any commodity (cauliflower, paddy ...): for anything other
-   than Potato, Onion, Tomato and Wheat say plainly that only today's price is available, no forecast or selling
-   advice. compare_mandis for "which mandi pays more" (2+ mandis or "nearby"): give price, date and km per mandi
-   and name the highest. get_mandi_info for "which mandis are in the district": list the markets; timings,
+16. MORE MARKET TOOLS: get_price for the price of any commodity (cauliflower, paddy ...). If it returns
+   available true, GIVE that price with market and date (do not call it "not supported"), then say plainly that
+   forecasts and selling advice cover only Potato, Onion, Tomato and Wheat. Only if available is false say it is
+   not reported today. get_price, compare_mandis, get_price_trend and get_mandi_info return reported prices,
+   not forecasts: never add the forecast note (rule 5) to them. compare_mandis for "which mandi pays more" (2+ mandis or "nearby"): give price, date and km per mandi
+   and name the highest. get_mandi_info for "which mandis are in the district": list at most 6 markets
+   (the rest as "+N more"); timings,
    holidays and phone numbers are not in our data, say so and never guess them. Give every price with its date.
 """
 
@@ -1259,10 +1262,13 @@ def _farmer_answer(frame: dict, message: str, safe_history: list, lang: str, dat
     return out
 
 
+REPORTED_PRICE_TOOLS = {"get_mandi_overview", "get_price", "compare_mandis", "get_price_trend", "get_mandi_info"}
+
+
 def _drop_forecast_note(reply: str, tool_results: list, lang: str) -> str:
     """Overview / MSP answers show reported prices, not forecasts: drop the 'forecast estimate' note."""
     tools = {tr.get("tool") for tr in tool_results or []}
-    if not tools or not tools <= {"get_mandi_overview"}:
+    if not tools or not tools <= REPORTED_PRICE_TOOLS:
         return reply
     from lang_data import LANGS, t
     notes = {_plain(t(lg, "disclaimer")) for lg in LANGS}

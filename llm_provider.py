@@ -124,10 +124,14 @@ def _scope_error(kind: str, value) -> dict:
                      f"Tell the farmer politely and list what is supported:\n" + supported_list_text("en")}
 
 
+ANY_COMMODITY_TOOLS = ("get_price", "compare_mandis")
+
+
 def execute_tool(name: str, args: dict, tool_fn: dict) -> dict:
     """Run a tool_* function, rejecting crops/mandis outside config.py (rule 9)."""
     args = dict(args or {})
-    if "crop" in args:
+    # get_price / compare_mandis take ANY commodity in the live data and check it themselves (market_tools.py)
+    if "crop" in args and name not in ANY_COMMODITY_TOOLS:
         crop = canonical_crop(args["crop"])
         if not crop:
             return _scope_error("Crop", args["crop"])

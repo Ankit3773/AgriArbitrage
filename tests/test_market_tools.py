@@ -225,3 +225,18 @@ def test_registered_for_gemini_and_offline():
         assert n in names and n in chat_engine.TOOL_FN
     assert chat_engine.TOOL_FN["get_price"]("Cauliflower", "Amritsar")["available"]
     assert "16. MORE MARKET TOOLS" in chat_engine.SYSTEM_PROMPT
+
+
+def test_llm_may_call_get_price_for_any_commodity():
+    import llm_provider
+    res = llm_provider.execute_tool("get_price", {"crop": "Cauliflower", "mandi": "Amritsar"}, chat_engine.TOOL_FN)
+    assert res["available"] and res["prices"][0]["price_rs_qtl"] == 2950.0
+    res = llm_provider.execute_tool("get_price_forecast", {"crop": "Cauliflower", "mandi": "Amritsar"}, chat_engine.TOOL_FN)
+    assert "not supported yet" in res["error"]                  # forecasts stay limited to our 4 crops
+
+
+def test_reported_prices_never_get_the_forecast_note():
+    from lang_data import t
+    reply = "Onion: highest ₹4,020/qtl at Amritsar.\n" + t("en", "disclaimer")
+    out = chat_engine._drop_forecast_note(reply, [{"tool": "compare_mandis"}], "en")
+    assert "forecast estimate" not in out
