@@ -135,6 +135,8 @@ TIME_WORDS = {
                   "पिछले साल", "पिछला साल", "ਪਿਛਲੇ ਸਾਲ", "ਪਿਛਲਾ ਸਾਲ"],
     "last_week": ["last week", "pichhle hafte", "pichle hafte", "week ago", "hafte pehle", "पिछले हफ्ते",
                   "पिछले हफ़्ते", "पिछले सप्ताह", "ਪਿਛਲੇ ਹਫ਼ਤੇ", "ਪਿਛਲੇ ਹਫਤੇ"],
+    "last_month": ["last month", "pichhle mahine", "pichle mahine", "mahine pehle", "month ago", "पिछले महीने",
+                   "पिछला महीना", "ਪਿਛਲੇ ਮਹੀਨੇ", "ਪਿਛਲਾ ਮਹੀਨਾ"],
     "tomorrow": ["tomorrow", "kal", "कल", "ਕੱਲ੍ਹ", "ਕੱਲ", "ਭਲਕੇ"],
     "week": ["1 hafta", "ek hafta", "ek hafte", "1 week", "one week", "a week", "hafta", "एक हफ्ता", "हफ्ता",
              "हफ़्ता", "ਇੱਕ ਹਫ਼ਤਾ", "ਹਫ਼ਤਾ", "ਹਫਤਾ", "ik hafta"],
@@ -318,8 +320,11 @@ def classify(message: str, e: dict | None = None):
         return ("price_today", None) if e["crop"] else ("mandi_overview", "costly")
     if not e["crop"] and not _any(low, WHERE_WORDS) and mandi_overview.asks_overview(message):
         return "mandi_overview", None     # "what is selling in Delhi mandi today?" = all crops there
+    waits = _any(low, WAIT_WORDS)
     if not _any(low, COSTLY_GUARD):
         for sub, words in COST_KINDS:
+            if sub == "spoilage" and waits:
+                continue  # "kal tak rukun to kharab to nahi hoga?" = sell today or wait
             if _any(low, words):
                 return "cost", sub
     storage = _any(low, STORAGE_WORDS)
@@ -331,7 +336,7 @@ def classify(message: str, e: dict | None = None):
         return "sell_or_wait", None
     if len(e["mandis"]) >= 2 and any(_word(low, w) for w in COMPARE_WORDS):
         return "compare", None
-    if _any(low, TREND_WORDS) or e["time"] in ("last_week", "last_year"):
+    if _any(low, TREND_WORDS) or e["time"] in ("last_week", "last_month", "last_year"):
         return "trend", None
     if _any(low, EARN_WORDS):
         return "earnings", None

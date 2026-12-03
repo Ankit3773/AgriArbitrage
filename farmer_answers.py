@@ -287,17 +287,19 @@ def trend(f, r, message, history):
         head = t(L, "tr_year_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), date=_date(y["date"], L),
                  price=_money(y["price_rs_qtl"]), now=_money(now["price_rs_qtl"]), d_now=_date(now["date"], L))
     else:
-        comp = res.get("week") or res.get("month")
+        comp = (res.get("month") or res.get("week")) if f.get("time") == "last_month" else (
+            res.get("week") or res.get("month"))
         if comp:
             if comp["direction"] == "steady":
                 d = t(L, "tr_up_s" if comp["change_rs_qtl"] >= 0 else "tr_down_s")
                 dir_txt = t(L, "tr_steady", d=d)
             else:
                 dir_txt = t(L, "tr_up" if comp["direction"] == "up" else "tr_down")
-            head = t(L, "tr_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), dir=dir_txt,
+            span = t(L, "tr_span_month" if comp is res.get("month") else "tr_span_week")
+            head = t(L, "tr_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), dir=dir_txt, span=span,
                      now=_money(now["price_rs_qtl"]), d_now=_date(now["date"], L), old=_money(comp["price_rs_qtl"]),
                      d_old=_date(comp["date"], L), diff=_signed(comp["change_rs_qtl"]), pct=f"{comp['change_pct']:+g}")
-            if res.get("week") and res.get("month"):
+            if res.get("week") and res.get("month") and comp is res["week"]:
                 details.append(t(L, "tr_month", date=_date(res["month"]["date"], L),
                                  price=_money(res["month"]["price_rs_qtl"])))
         else:
