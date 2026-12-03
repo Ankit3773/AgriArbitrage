@@ -1,0 +1,11 @@
+date,crop,mandi,price,min_price,max_price,n_markets,markets,state,data_source
+2025-11-29,Onion,Amritsar,1000,1000,1000,1,Rayya,Punjab,real
+2025-12-02,Onion,Amritsar,1100,1100,1100,1,Rayya,Punjab,real
+2025-12-05,Onion,Amritsar,1200,1200,1200,1,Rayya,Punjab,real
+2025-12-20,Onion,Amritsar,1500,1500,1500,1,Rayya,Punjab,real
+2026-10-29,Onion,Amritsar,3000,3000,3000,1,Rayya,Punjab,real
+2026-11-10,Onion,Amritsar,2800,2800,2800,1,Rayya,Punjab,real
+2026-11-21,Onion,Amritsar,2500,2500,2500,1,Rayya,Punjab,real
+2026-11-25,Onion,Amritsar,2600,2600,2600,1,Rayya,Punjab,real
+2026-11-28,Onion,Amritsar,2700,2700,2700,1,Rayya,Punjab,real
+2026-11-28,Onion,Amritsar,9999,9999,9999,1,X,Punjab,synthetic

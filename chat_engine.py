@@ -459,6 +459,33 @@ def tool_get_cost_info(kind: str = "route", crop: str = None, origin_mandi: str 
         return {"error": f"Cost info unavailable: {e}"}
 
 
+def tool_get_price(crop: str, mandi: str = None) -> dict:
+    """Today's price of ANY commodity reported in the mandi's district (market_tools.py)."""
+    try:
+        from market_tools import tool_get_price as _price
+        return _price(crop, mandi)
+    except Exception as e:
+        return {"error": f"Price unavailable: {e}"}
+
+
+def tool_compare_mandis(crop: str, mandis=None, origin_mandi: str = None) -> dict:
+    """One crop's price, date, source and distance in 2+ mandis or 'nearby' (market_tools.py)."""
+    try:
+        from market_tools import tool_compare_mandis as _cmp
+        return _cmp(crop, mandis, origin_mandi)
+    except Exception as e:
+        return {"error": f"Comparison unavailable: {e}"}
+
+
+def tool_get_mandi_info(mandi: str = None) -> dict:
+    """Markets of a mandi's district from the Agmarknet history; no timings in our data (market_tools.py)."""
+    try:
+        from market_tools import tool_get_mandi_info as _info
+        return _info(mandi)
+    except Exception as e:
+        return {"error": f"Mandi info unavailable: {e}"}
+
+
 def tool_get_mandi_overview(mandi: str = None) -> dict:
     """
     Every crop price at one mandi (mandi_overview.py): latest live Agmarknet rows for ALL commodities
@@ -654,9 +681,10 @@ TOOL_DEFS = [
         "function": {
             "name": "get_price_trend",
             "description": (
-                "Is a crop's price going up or down at a mandi: latest recorded price and the price about a week, "
-                "a month and a year before (with change in Rs and %, direction up/down/steady), and the price on "
-                "this date last year. For 'bhaav badh raha hai ya ghat raha?', 'last week vs today', 'pichle saal'."
+                "Is a crop's price going up or down at a mandi (real Agmarknet history): latest recorded price and the "
+                "change against about 7 and 30 days before (Rs, %, up/down/steady, arrow), and the same week last "
+                "year. Say it simply, e.g. 'Rs 200 up (8%) since last week'. For 'bhaav badh raha hai ya ghat raha?', "
+                "'last week vs today', 'pichle saal'."
             ),
             "parameters": {
                 "type": "object",
@@ -690,6 +718,63 @@ TOOL_DEFS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_price",
+            "description": (
+                "Today's price of ANY crop, vegetable or fruit reported in a mandi's district (cauliflower, paddy, "
+                "peas, carrot ... as well as potato, onion, tomato, wheat), each with market, date and source. "
+                "Other commodities: live price only (forecast_available false): say plainly that forecasts and "
+                "selling advice cover only Potato, Onion, Tomato and Wheat. If available is false, say it is not "
+                "reported today and list a few of reported_today."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string", "description": "Commodity name in English (e.g. Cauliflower, Paddy)."},
+                    "mandi": {"type": "string", "description": "One of our 7 mandis (default Amritsar)."},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compare_mandis",
+            "description": (
+                "Compare one crop's price across mandis: price, date, source and road km from origin_mandi per "
+                "mandi, the highest flagged. mandis = a list of 2+ of our mandis, or \"nearby\" for the origin and "
+                "the 3 nearest of ours. For 'Ludhiana ya Jalandhar kahan zyada', 'aas paas ki mandiyon mein bhav'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "crop": {"type": "string"},
+                    "mandis": {"type": "array", "items": {"type": "string"},
+                               "description": "2+ mandis, or [\"nearby\"]."},
+                    "origin_mandi": {"type": "string", "description": "Farmer's mandi for distances (default Amritsar)."},
+                },
+                "required": ["crop"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_mandi_info",
+            "description": (
+                "Markets (APMCs) in a mandi's district from the Agmarknet history: crops traded and last trade date. "
+                "Opening hours, holidays and phone numbers are NOT in our data: say so, never guess them."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"mandi": {"type": "string", "description": "One of our 7 mandis."}},
+                "required": ["mandi"],
+            },
+        },
+    },
 ]
 
 TOOL_FN = {
@@ -703,6 +788,9 @@ TOOL_FN = {
     "get_mandi_overview":  tool_get_mandi_overview,
     "get_price_trend":     tool_get_price_trend,
     "get_cost_info":       tool_get_cost_info,
+    "get_price":           tool_get_price,
+    "compare_mandis":      tool_compare_mandis,
+    "get_mandi_info":      tool_get_mandi_info,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -783,6 +871,11 @@ STRICT RULES:
    farmer's language and script. No English jargon in Hindi/Punjabi: say "kharcha ke baad bachat" (बचत / ਬਚਤ),
    not "net profit"; "bhada" (भाड़ा / ਭਾੜਾ), not "freight". Use get_price_trend for up/down questions and
    get_cost_info for freight, fee, loading, spoilage and vehicle questions.
+16. MORE MARKET TOOLS: get_price for the price of any commodity (cauliflower, paddy ...): for anything other
+   than Potato, Onion, Tomato and Wheat say plainly that only today's price is available, no forecast or selling
+   advice. compare_mandis for "which mandi pays more" (2+ mandis or "nearby"): give price, date and km per mandi
+   and name the highest. get_mandi_info for "which mandis are in the district": list the markets; timings,
+   holidays and phone numbers are not in our data, say so and never guess them. Give every price with its date.
 """
 
 
@@ -861,6 +954,9 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
     # ── Supported scope (config.py crops/mandis only) ────────────────────────
     data_source = get_data_source()
     scoped = scope_check(message, lang)
+    other = _commodity_answer(message, safe_history, lang, data_source, scoped)
+    if other:
+        return other
     if scoped:
         logging.info("[chat] provider=scope (unsupported crop/mandi) answered")
         return {"reply": scoped, "tools_used": [], "tool_results": [], "provider": "scope",
@@ -923,6 +1019,43 @@ def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
     out = _provider_answer(message, safe_history, lang, data_source, flow)
     out["_ctx"] = ctx
     return out
+
+
+_COMMODITY_INTENTS = ("price_today", "mandi_overview", "compare", "trend", "unclear")
+
+
+def _commodity_answer(message, safe_history, lang, data_source, scoped):
+    """
+    A price question about a commodity outside our 4 crops (cauliflower, paddy ...): today's live price
+    from get_price / compare_mandis, with a plain line that forecasts cover only our 4 crops. Other
+    questions about those commodities (where to sell, profit) keep the polite 'not supported' reply.
+    """
+    try:
+        import market_tools
+        from chat_scope import find_crops, find_unsupported
+        commodity = market_tools.find_commodity(message)
+        if not commodity or find_crops(message) or find_unsupported(message)["places"]:
+            return None
+        import intent_router
+        frame = intent_router.understand(message, [], lang, None)   # a fresh question: no carried-over crop
+        if frame.get("intent") not in _COMMODITY_INTENTS:
+            return None
+        import farmer_answers
+        res = farmer_answers.answer(frame, message, safe_history, lang, commodity=commodity)
+        found = any((x["tool"] == "get_price" and (x["result"] or {}).get("prices")) or
+                    (x["tool"] == "compare_mandis" and (x["result"] or {}).get("highest"))
+                    for x in res.get("tool_results") or [])
+        if not found:  # not traded in our mandis today: the polite "not supported yet" reply (rule 9)
+            return None
+    except Exception as e:  # never block the normal path
+        logging.warning(f"commodity price skipped: {e}")
+        return None
+    from chat_cards import build_card
+    card = build_card(res.get("card_results") or [], message, safe_history, lang, data_source)
+    return {"reply": res["reply"], "tools_used": res["tools_used"], "tool_results": res["tool_results"],
+            "provider": "offline", "lang": lang, "data_source": data_source, "card": card, "options": None,
+            "pending": None, "followups": res["followups"], "intent": "price_today",
+            "_ctx": {"raw_message": message, "safe_history": safe_history, "lang": lang, "data_source": data_source}}
 
 
 def _provider_answer(message: str, safe_history: list, lang: str, data_source: str, flow: dict | None) -> dict:

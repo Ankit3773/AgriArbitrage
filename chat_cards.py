@@ -473,6 +473,70 @@ def _overview_card(res: dict, lang: str) -> dict:
     }
 
 
+def _tool_result(tool_results: list, name: str):
+    for tr in reversed(tool_results or []):
+        res = tr.get("result")
+        if tr.get("tool") == name and isinstance(res, dict) and "error" not in res:
+            return res
+    return None
+
+
+def _compare_card(res: dict, lang: str) -> dict | None:
+    """Comparison bars (market_tools.tool_compare_mandis): price, date, source and km per mandi."""
+    import nearest_mandi as nf
+    from market_tools import local_commodity
+    rows = []
+    for x in res.get("rows") or []:
+        if x.get("price_rs_qtl") is None:
+            continue
+        live = x.get("source") == "live"
+        rows.append({"mandi": x["mandi"], "mandi_label": local_name(x["mandi"], lang), "market": x.get("market") or "",
+                     "price": float(x["price_rs_qtl"]), "price_inr": nf._money(x["price_rs_qtl"]),
+                     "date_label": nf.fmt_date(x.get("date"), lang), "src": "live" if live else "last",
+                     "src_label": t(lang, "ov_src_live" if live else "ov_src_last"),
+                     "km_label": f"{x['distance_km']} km" if x.get("distance_km") else "",
+                     "highest": bool(x.get("highest"))})
+    if len(rows) < 2:
+        return None
+    crop = local_commodity(res["crop"], lang)
+    top = next((r for r in rows if r["highest"]), rows[0])
+    return {"type": "compare", "crop": res["crop"], "crop_label": crop,
+            "title": t(lang, "cmp_card_title", crop=crop), "rows": rows, "max": max(r["price"] for r in rows),
+            "high_label": t(lang, "cmp_card_high"),
+            "note": t(lang, "cmp_card_note", origin=local_name(res.get("origin_mandi") or DEFAULT_BUY_MANDI, lang)),
+            "source": t(lang, "cmp_card_src"),
+            "summary": f"{crop}: {top['mandi_label']} {top['price_inr']}/qtl ({top['date_label']})",
+            "data_source": "real", "lang": lang}
+
+
+def _trend_card(res: dict, lang: str) -> dict | None:
+    """Trend line with an arrow (price_trend.tool_get_price_trend): recorded daily prices, changes."""
+    import nearest_mandi as nf
+    pts = res.get("series") or []
+    if not res.get("available") or len(pts) < 2:
+        return None
+    crop, mandi = local_name(res["crop"], lang), local_name(res["mandi"], lang)
+    changes = []
+    for key, lbl in (("week", "tr2_lbl_week"), ("month", "tr2_lbl_month"), ("same_week_last_year", "tr2_lbl_year")):
+        c = res.get(key)
+        if not c:
+            continue
+        sign = "+" if c["change_rs_qtl"] > 0 else "−" if c["change_rs_qtl"] < 0 else "±"
+        changes.append({"label": t(lang, lbl), "dir": c["direction"], "arrow": c["arrow"],
+                        "value": f"{sign}{nf._money(abs(c['change_rs_qtl']))} ({c['change_pct']:+g}%)",
+                        "was": nf._money(c["price_rs_qtl"])})
+    latest = res["latest"]
+    return {"type": "trend", "crop": res["crop"], "crop_label": crop, "mandi": res["mandi"], "mandi_label": mandi,
+            "title": t(lang, "tr2_card_title", crop=crop, mandi=mandi), "arrow": res.get("arrow") or "",
+            "direction": res.get("direction") or "steady",
+            "points": [[p["date"], p["price_rs_qtl"]] for p in pts],
+            "first_label": nf.fmt_date(pts[0]["date"], lang), "last_label": nf.fmt_date(pts[-1]["date"], lang),
+            "latest_inr": nf._money(latest["price_rs_qtl"]), "latest_date": nf.fmt_date(latest["date"], lang),
+            "changes": changes, "source": t(lang, "tr2_card_src"),
+            "summary": f"{crop}, {mandi}: {nf._money(latest['price_rs_qtl'])}/qtl {res.get('arrow') or ''}".strip(),
+            "data_source": "real", "lang": lang}
+
+
 def _stamp(card):
     """Date for the WhatsApp share text: today's live price date, else today's date."""
     if card is not None:
@@ -496,6 +560,14 @@ def build_card(tool_results: list, message: str = "", history: list | None = Non
         nearby = _nearby_result(tool_results)
         if nearby:
             return _stamp(_nearby_card(nearby, lang, data_source))
+        cmp = _tool_result(tool_results, "compare_mandis")
+        card = _compare_card(cmp, lang) if cmp else None
+        if card:
+            return _stamp(card)
+        trend = _tool_result(tool_results, "get_price_trend")
+        card = _trend_card(trend, lang) if trend else None
+        if card:
+            return _stamp(card)
         overview = _overview_result(tool_results)
         if overview:
             return _stamp(_overview_card(overview, lang))

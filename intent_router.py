@@ -175,13 +175,28 @@ PROCURE_WORDS = ["sarkari khareed", "sarkari kharid", "sarkari khrid", "procurem
 WHERE_WORDS = ["where", "kahan", "kahaan", "kidhar", "kithe", "कहाँ", "कहां", "किधर", "ਕਿੱਥੇ", "ਕਿਥੇ"]
 
 MANDI_TIMING = ["kab khul", "khulti", "khulegi", "khulta", "opening time", "open", "timing", "band hoti",
-                "band hogi", "kab band", "खुलती", "खुलेगी", "खुलता", "बंद", "ਖੁੱਲ੍ਹ", "ਖੁਲ੍ਹ", "ਖੁੱਲ", "ਬੰਦ"]
+                "band hogi", "kab band", "खुलती", "खुलेगी", "खुलता", "बंद", "ਖੁੱਲ੍ਹ", "ਖੁਲ੍ਹ", "ਖੁੱਲ", "ਬੰਦ"] + [
+                "chhutti", "chutti", "holiday", "holidays", "closed", "छुट्टी", "अवकाश", "ਛੁੱਟੀ"]
 MANDI_PHONE = ["phone", "number", "contact", "mobile", "helpline", "फोन", "फ़ोन", "नंबर", "संपर्क", "ਫ਼ੋਨ",
                "ਫੋਨ", "ਨੰਬਰ", "ਸੰਪਰਕ"]
 CROP_GENERIC = ["fasal", "fasl", "fasle", "crop", "crops", "sabzi", "sabji", "फसल", "फ़सल", "सब्जी", "सब्ज़ी",
                 "ਫ਼ਸਲ", "ਫਸਲ", "ਸਬਜ਼ੀ", "ਸਬਜੀ"]
 MANDI_LIST = ["kaun kaun", "kon kon", "which mandis", "mandis in", "markets in", "list of mandi", "kitni mandi",
               "कौन कौन", "कौन-कौन", "मंडियां", "मंडियाँ", "ਕਿਹੜੀਆਂ", "ਮੰਡੀਆਂ"]
+
+# "kaun si mandiyan hai" (a list only when no crop and no price word is named)
+MANDI_LIST_SOFT = ["kaun si mandi", "kaunsi mandi", "konsi mandi", "kon si mandi", "kaun si mandiyan", "mandiyan",
+                   "which markets", "how many mandis", "कौन सी मंडी", "कौनसी मंडी", "कितनी मंडी", "ਕਿਹੜੀ ਮੰਡੀ",
+                   "ਕਿੰਨੀਆਂ ਮੰਡੀਆਂ"]
+DISTRICT_WORDS = ["district", "zila", "zile", "jila", "jile", "ज़िले", "जिले", "ज़िला", "जिला", "ਜ਼ਿਲ੍ਹੇ", "ਜ਼ਿਲ੍ਹਾ",
+                  "ਜਿਲ੍ਹੇ", "ਜਿਲ੍ਹਾ"]
+# "compare / aas paas ki mandiyon mein bhav": one crop across the nearby mandis
+COMPARE_STRONG = ["compare", "comparison", "tulna", "mukabla", "muqabla", "तुलना", "मुकाबला", "ਤੁਲਨਾ", "ਮੁਕਾਬਲਾ"]
+MANDIS_PLURAL = ["mandiyon", "mandiyo", "mandis", "markets", "mandiyan", "मंडियों", "मंडियाँ", "मंडियां", "ਮੰਡੀਆਂ",
+                 "ਮੰਡੀਆਂ ਵਿੱਚ", "sab mandi", "all mandi", "har mandi", "सब मंडी", "ਸਾਰੀਆਂ ਮੰਡੀਆਂ"]
+
+ALL_MANDIS_WORDS = ["sab mandi", "sabhi mandi", "all mandi", "har mandi", "every mandi", "all markets",
+                    "सब मंडि", "सभी मंडि", "हर मंडी", "ਸਾਰੀਆਂ ਮੰਡੀਆਂ", "ਸਭ ਮੰਡੀਆਂ", "ਹਰ ਮੰਡੀ"]
 
 COST_KINDS = [
     ("loading", ["loading", "unloading", "palledari", "palledaari", "hammali", "लोडिंग", "पल्लेदारी", "हम्माली",
@@ -308,6 +323,10 @@ def classify(message: str, e: dict | None = None):
         return "msp", ("where" if _any(low, WHERE_WORDS) or sells else "rate")
     if _any(low, ACCURACY_WORDS) and not e["crop"]:
         return "unclear", "accuracy"
+    if (_any(low, COMPARE_STRONG) or (_any(low, PRICE_WORDS) and _any(low, MANDIS_PLURAL))) and len(e["mandis"]) < 2 \
+            and not sells and not _any(low, WHERE_WORDS):
+        # "aas paas ki mandiyon mein aloo ka bhav", "compare onion prices", "sab mandiyon mein aloo"
+        return "compare", ("all" if _any(low, ALL_MANDIS_WORDS) else "nearby")
     if nearest_mandi.asks_nearby(message):
         return "mandi_info", "nearest"
     if _any(low, MANDI_PHONE) and _says_mandi(low, e):
@@ -315,6 +334,9 @@ def classify(message: str, e: dict | None = None):
     if _any(low, MANDI_TIMING) and _says_mandi(low, {"mandis": []}):
         return "mandi_info", "timing"
     if _any(low, MANDI_LIST) and _says_mandi(low, {"mandis": []}) and not _any(low, CROP_GENERIC):
+        return "mandi_info", "list"
+    if (_any(low, MANDI_LIST_SOFT) or (_any(low, DISTRICT_WORDS) and _says_mandi(low, {"mandis": []}))) \
+            and not e["crop"] and not _any(low, PRICE_WORDS) and not _any(low, CROP_GENERIC):
         return "mandi_info", "list"
     if mandi_overview.asks_costly(message):
         return ("price_today", None) if e["crop"] else ("mandi_overview", "costly")

@@ -970,6 +970,28 @@ def page_html():
     .ac-msp { margin-top: 10px; padding: 7px 10px; border-radius: 10px; background: #fffde7;
               border: 1px solid #fff59d; font-size: 12px; line-height: 1.4; }
     /* Mandi overview card (all crops at one mandi: crop, price, date, source) */
+    /* compare bars + trend line (market tools, 2026-12-03) */
+    .ac-bars { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+    .ac-bar-row { font-size: 12.5px; }
+    .ac-bar-top { display: flex; justify-content: space-between; gap: 8px; }
+    .ac-bar-top b { color: var(--green); white-space: nowrap; }
+    .ac-bar-row .mk { color: var(--muted); font-size: 11px; }
+    .ac-bar { height: 10px; border-radius: 5px; background: var(--border); margin-top: 3px; overflow: hidden; }
+    .ac-bar > span { display: block; height: 100%; background: #9ccc65; border-radius: 5px; }
+    .ac-bar-row.hi .ac-bar > span { background: var(--green); }
+    .ac-bar-row.last .ac-bar > span { background: #ffd54f; }
+    .ac-hi-tag { font-size: 10.5px; font-weight: 700; color: #fff; background: var(--green); border-radius: 6px;
+                 padding: 1px 5px; margin-left: 4px; }
+    .ac-trend-now { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+    .ac-trend-now b { font-size: 20px; color: var(--green); }
+    .ac-arrow { font-size: 22px; font-weight: 800; }
+    .ac-arrow.up { color: #2e7d32; } .ac-arrow.down { color: #c62828; } .ac-arrow.steady { color: #757575; }
+    .ac-spark { width: 100%; height: 70px; margin-top: 6px; }
+    .ac-spark-x { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
+    .ac-chg { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0;
+              border-bottom: 1px solid var(--border); }
+    .ac-chg .up { color: #2e7d32; font-weight: 700; } .ac-chg .down { color: #c62828; font-weight: 700; }
+    .ac-chg .steady { color: #757575; font-weight: 700; }
     .ac-ov { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12.5px; }
     .ac-ov th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600;
                 padding: 4px 6px; border-bottom: 1px solid var(--border); }
@@ -1629,8 +1651,108 @@ def page_html():
     return box;
   }
 
+  function suno(box, card) {
+    if (!card.summary) return;
+    const sb = el('button', 'ac-suno', CL('suno'));
+    sb.type = 'button';
+    sb.title = CL('suno_title');
+    sb.onclick = () => {
+      if (speakingBtn === sb) { stopSpeaking(); return; }
+      speakText(card.summary, card.lang || chatLang, sb);
+    };
+    box.appendChild(sb);
+  }
+
+  // Compare card: one bar per mandi (price, market, date, source, km); the highest is marked.
+  function renderCompareCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📊 ' + card.title));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    const bars = el('div', 'ac-bars');
+    const max = Number(card.max) || 1;
+    (card.rows || []).forEach(r => {
+      const row = el('div', 'ac-bar-row' + (r.highest ? ' hi' : '') + (r.src === 'last' ? ' last' : ''));
+      const top = el('div', 'ac-bar-top');
+      const left = el('span', null, r.mandi_label);
+      if (r.highest) left.appendChild(el('span', 'ac-hi-tag', card.high_label));
+      top.appendChild(left);
+      top.appendChild(el('b', null, r.price_inr));
+      row.appendChild(top);
+      const bar = el('div', 'ac-bar');
+      const fillEl = el('span');
+      fillEl.style.width = Math.max(4, Math.round(100 * Number(r.price) / max)) + '%';
+      bar.appendChild(fillEl);
+      row.appendChild(bar);
+      const meta = [r.market, r.date_label, r.km_label].filter(Boolean).join(' · ');
+      const mk = el('div', 'mk', meta + ' ');
+      mk.appendChild(el('span', 'ac-src ' + (r.src || ''), r.src_label));
+      row.appendChild(mk);
+      bars.appendChild(row);
+    });
+    box.appendChild(bars);
+    if (card.note) box.appendChild(el('div', 'ac-facts', card.note));
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
+  // Trend card: recorded daily prices as a line, the latest price with an arrow, and the changes.
+  function renderTrendCard(card) {
+    const box = el('div', 'agri-card');
+    const head = el('div', 'ac-head');
+    head.appendChild(el('div', 'ac-title', '📈 ' + card.title));
+    head.appendChild(el('span', 'ac-badge real', CL('badge_real')));
+    box.appendChild(head);
+    const now = el('div', 'ac-trend-now');
+    now.appendChild(el('b', null, card.latest_inr));
+    now.appendChild(el('span', 'ac-arrow ' + (card.direction || 'steady'), card.arrow || ''));
+    now.appendChild(el('span', 'mk', card.latest_date));
+    box.appendChild(now);
+    const pts = (card.points || []).map(p => Number(p[1]));
+    if (pts.length > 1) {
+      const W = 300, H = 70, pad = 4;
+      const lo = Math.min(...pts), hi = Math.max(...pts), span = (hi - lo) || 1;
+      const xy = pts.map((v, i) => [pad + i * (W - 2 * pad) / (pts.length - 1), H - pad - (v - lo) * (H - 2 * pad) / span]);
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', 'ac-spark');
+      const line = document.createElementNS(ns, 'polyline');
+      line.setAttribute('points', xy.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '));
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', card.direction === 'down' ? '#c62828' : (card.direction === 'up' ? '#2e7d32' : '#757575'));
+      line.setAttribute('stroke-width', '2');
+      line.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.appendChild(line);
+      const dot = document.createElementNS(ns, 'circle');
+      const last = xy[xy.length - 1];
+      dot.setAttribute('cx', last[0]); dot.setAttribute('cy', last[1]); dot.setAttribute('r', '3');
+      dot.setAttribute('fill', line.getAttribute('stroke'));
+      svg.appendChild(dot);
+      box.appendChild(svg);
+      const xl = el('div', 'ac-spark-x');
+      xl.appendChild(el('span', null, card.first_label));
+      xl.appendChild(el('span', null, card.last_label));
+      box.appendChild(xl);
+    }
+    (card.changes || []).forEach(c => {
+      const row = el('div', 'ac-chg');
+      row.appendChild(el('span', null, c.label + ' (' + c.was + ')'));
+      row.appendChild(el('span', c.dir, c.arrow + ' ' + c.value));
+      box.appendChild(row);
+    });
+    if (card.source) box.appendChild(el('div', 'ac-facts', card.source));
+    suno(box, card);
+    return box;
+  }
+
   function renderCard(card) {
     if (card && card.type === 'nearby') return renderNearbyCard(card);
+    if (card && card.type === 'compare') return renderCompareCard(card);
+    if (card && card.type === 'trend') return renderTrendCard(card);
     if (card && card.type === 'overview') return renderOverviewCard(card);
     const box = el('div', 'agri-card');
     if (card._q0 === undefined) card._q0 = card.quantity_qtl || null;

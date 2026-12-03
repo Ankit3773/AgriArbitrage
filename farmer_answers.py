@@ -227,35 +227,83 @@ def mandi_overview(f, r, message, history):
     return _compose(head, details)
 
 
+def _cmp_km(r, row, origin):
+    km = row.get("distance_km")
+    return t(r.lang, "cmp_km", km=km, origin=r.n(origin)) if km and origin else ""
+
+
+def _cmp_date(r, row):
+    d = _date(row.get("date"), r.lang)
+    return d if row.get("source") == "live" else t(r.lang, "cmp_last", date=d)
+
+
+def compare_rows(r, res, crop_label, icon, skip_top=True):
+    """Head + per-mandi lines from a compare_mandis result (numbers from the tool only)."""
+    L, origin = r.lang, res.get("origin_mandi")
+    rows = res.get("rows") or []
+    top = next((x for x in rows if x.get("highest")), None)
+    lines = []
+    for x in rows:
+        if skip_top and x is top:
+            continue
+        if x.get("price_rs_qtl") is None:
+            lines.append(t(L, "cmp_row_na", mandi=r.n(x["mandi"])))
+        else:
+            lines.append(t(L, "cmp_row", mandi=r.n(x["mandi"]), price=_money(x["price_rs_qtl"]), market=x.get("market", ""),
+                           date=_cmp_date(r, x), km=_cmp_km(r, x, origin)))
+    if not top:
+        return None, lines
+    head = t(L, "cmp_top", icon=icon, crop=crop_label, price=_money(top["price_rs_qtl"]), mandi=r.n(top["mandi"]),
+             market=top.get("market", ""), date=_cmp_date(r, top), km=_cmp_km(r, top, origin))
+    return head, lines
+
+
 def compare(f, r, message, history):
+    import market_tools
     L = r.lang
     mandis = list(dict.fromkeys(f.get("mandis") or []))
+    origin = f.get("origin") or (mandis[0] if mandis else None) or f.get("place") or DEFAULT_BUY_MANDI
+    crop = f.get("crop") if f.get("src", {}).get("crop") == "message" or f.get("followup") or f.get("sub") else None
+    sub = f.get("sub")
+    if crop and (sub in ("nearby", "all") or len(mandis) < 2):
+        which = list(market_tools.mo.MANDI_DISTRICTS) if sub == "all" else "nearby"
+        if sub == "nearby" and f.get("place"):
+            origin = f["place"]
+        res = r.call("compare_mandis", market_tools.tool_compare_mandis, card=True, crop=crop, mandis=which,
+                     origin_mandi=origin)
+        head, lines = compare_rows(r, res, r.n(crop), ICONS.get(crop, "🌱"))
+        if not head:
+            return t(L, "cmp_none", crop=r.n(crop), mandis=", ".join(r.n(x["mandi"]) for x in res.get("rows") or []))
+        return _compose(head, lines)
     if len(mandis) < 2:
         base = f.get("place") or f.get("origin") or DEFAULT_BUY_MANDI
         other = "Ludhiana" if base != "Ludhiana" else "Jalandhar"
         mandis = [base, other]
     a, b = mandis[:2]
+    if crop:
+        res = r.call("compare_mandis", market_tools.tool_compare_mandis, card=True, crop=crop, mandis=mandis,
+                     origin_mandi=f.get("origin") or DEFAULT_BUY_MANDI)
+        rows = {x["mandi"]: x for x in res.get("rows") or []}
+        ra, rb = rows.get(a), rows.get(b)
+        if ra and rb and ra.get("price_rs_qtl") is not None and rb.get("price_rs_qtl") is not None:
+            hi_r, lo_r = (ra, rb) if ra["price_rs_qtl"] >= rb["price_rs_qtl"] else (rb, ra)
+            diff = round(hi_r["price_rs_qtl"] - lo_r["price_rs_qtl"], 2)
+            if diff == 0:
+                head = t(L, "cmp_same", icon=ICONS[crop], crop=r.n(crop), price=_money(ra["price_rs_qtl"]),
+                         a=r.n(a), b=r.n(b))
+            else:
+                head = t(L, "cmp_crop", icon=ICONS[crop], crop=r.n(crop), hi_m=r.n(hi_r["mandi"]),
+                         hi_p=_money(hi_r["price_rs_qtl"]), lo_m=r.n(lo_r["mandi"]), lo_p=_money(lo_r["price_rs_qtl"]),
+                         diff=_money(diff))
+            _, lines = compare_rows(r, res, r.n(crop), ICONS[crop], skip_top=False)
+            return _compose(head, lines[:len(mandis)])
     ova, ovb = r.overview(a), r.overview(b)
-    crop = f.get("crop") if f.get("src", {}).get("crop") == "message" or f.get("followup") else None
     crops = [crop] if crop else list(SUPPORTED_CROPS)
 
     def row(ov, c):
         rows = _crop_rows(ov, c)
         return rows[0] if rows else None
 
-    if crop:
-        ra, rb = row(ova, crop), row(ovb, crop)
-        if ra and rb:
-            hi_m, hi_r, lo_m, lo_r = (a, ra, b, rb) if ra["price_rs_qtl"] >= rb["price_rs_qtl"] else (b, rb, a, ra)
-            diff = round(hi_r["price_rs_qtl"] - lo_r["price_rs_qtl"], 2)
-            if diff == 0:
-                head = t(L, "cmp_same", icon=ICONS[crop], crop=r.n(crop), price=_money(ra["price_rs_qtl"]),
-                         a=r.n(a), b=r.n(b))
-            else:
-                head = t(L, "cmp_crop", icon=ICONS[crop], crop=r.n(crop), hi_m=r.n(hi_m), hi_p=_money(hi_r["price_rs_qtl"]),
-                         lo_m=r.n(lo_m), lo_p=_money(lo_r["price_rs_qtl"]), diff=_money(diff))
-            return _compose(head, [t(L, "cmp_dates", a=r.n(a), b=r.n(b), da=f"{ra.get('market', '')} {_date(ra.get('date'), L)}",
-                                     db=f"{rb.get('market', '')} {_date(rb.get('date'), L)}")])
     lines = []
     for c in crops:
         ra, rb = row(ova, c), row(ovb, c)
@@ -270,48 +318,93 @@ def compare(f, r, message, history):
     return _compose(t(L, "cmp_head", a=r.n(a), b=r.n(b)), lines)
 
 
+# ── Any other commodity (cauliflower, paddy ...): today's live price only ────
+def commodity_price(f, r, message, history, commodity):
+    """get_price / compare_mandis for a commodity outside our 4 crops; says plainly there is no forecast."""
+    import market_tools
+    from chat_scope import supported_list_text
+    L = r.lang
+    name = market_tools.local_commodity(commodity, L)
+    note = t(L, "mp_note", crop=name)
+    mandis = list(dict.fromkeys(f.get("mandis") or []))
+    place = f.get("place") or (mandis[0] if len(mandis) == 1 else None)
+    if len(mandis) >= 2 or f.get("intent") == "compare" or not place:
+        which = mandis if len(mandis) >= 2 else (
+            "nearby" if f.get("sub") == "nearby" else list(SUPPORTED_BUY_MANDIS))
+        res = r.call("compare_mandis", market_tools.tool_compare_mandis, card=True, crop=commodity, mandis=which,
+                     origin_mandi=f.get("origin") or place or DEFAULT_BUY_MANDI)
+        head, lines = compare_rows(r, res, name, "🥬")
+        if head:
+            priced = [x for x in lines if "₹" in x]
+            return _compose(head, priced[:2], note)
+        place = place or DEFAULT_BUY_MANDI
+    res = r.call("get_price", market_tools.tool_get_price, crop=commodity, mandi=place)
+    prices = res.get("prices") or []
+    if prices:
+        top = prices[0]
+        head = t(L, "mp_head", icon="🥬", crop=name, mandi=r.n(place), price=_money(top["price_rs_qtl"]),
+                 market=top["market"], date=_date(top["date"], L))
+        details = []
+        if top.get("min_rs_qtl") and top.get("min_rs_qtl") != top.get("max_rs_qtl"):
+            details.append(t(L, "pt_range", lo=_money(top["min_rs_qtl"]), hi=_money(top["max_rs_qtl"])))
+        if len(prices) > 1:
+            details.append(t(L, "pt_more", items=", ".join(f"{o['market']} {_money(o['price_rs_qtl'])}"
+                                                           for o in prices[1:3])))
+        return _compose(head, details, note)
+    lines = [t(L, "mp_none", crop=name, mandi=r.n(place))]
+    if res.get("reported_today"):
+        lines.append(t(L, "mp_reported", items=", ".join(res["reported_today"][:6])))
+    lines.append(t(L, "mp_full_help") + "\n" + supported_list_text(L))
+    return "\n".join(lines)
+
+
+def _trend_line(r, comp, span_key, now):
+    L = r.lang
+    if comp.get("from"):  # same week last year: a date range
+        d_old = _date(comp["from"], L) if comp["from"] == comp["to"] else (
+            f"{_date(comp['from'], L)} – {_date(comp['to'], L)}")
+    else:
+        d_old = _date(comp["date"], L)
+    kw = dict(arrow=comp["arrow"], span=t(L, span_key), diff=_money(abs(comp["change_rs_qtl"])),
+              pct=f"{abs(comp['change_pct']):g}", old=_money(comp["price_rs_qtl"]), d_old=d_old)
+    if comp["direction"] == "steady":
+        return t(L, "tr2_same", d=t(L, "tr2_d_up" if comp["change_rs_qtl"] >= 0 else "tr2_d_down"),
+                 **{**kw, "diff": _signed(comp["change_rs_qtl"]), "pct": f"{comp['change_pct']:+g}"})
+    return t(L, "tr2_up" if comp["direction"] == "up" else "tr2_down", **kw)
+
+
 def trend(f, r, message, history):
     import price_trend
     L, crop = r.lang, f["crop"]
     mandi = f.get("place") or f.get("origin") or DEFAULT_BUY_MANDI
-    note = _assumed({"origin": f.get("place") or f.get("origin")}, r)
-    res = r.call("get_price_trend", price_trend.tool_get_price_trend, crop=crop, mandi=mandi)
+    note = None   # the mandi is named in the head line
+    res = r.call("get_price_trend", price_trend.tool_get_price_trend, card=True, crop=crop, mandi=mandi)
     icon = ICONS.get(crop, "🌱")
     if "error" in res or not res.get("available"):
         f2 = dict(f, place=mandi, time=None)
         return t(L, "tr_none", crop=r.n(crop), mandi=r.n(mandi)) + "\n" + price_today(f2, r, message, history)
     now = res["latest"]
-    details = []
-    if f.get("time") == "last_year" and res.get("same_day_last_year"):
-        y = res["same_day_last_year"]
-        head = t(L, "tr_year_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), date=_date(y["date"], L),
-                 price=_money(y["price_rs_qtl"]), now=_money(now["price_rs_qtl"]), d_now=_date(now["date"], L))
-    else:
-        comp = (res.get("month") or res.get("week")) if f.get("time") == "last_month" else (
-            res.get("week") or res.get("month"))
-        if comp:
-            if comp["direction"] == "steady":
-                d = t(L, "tr_up_s" if comp["change_rs_qtl"] >= 0 else "tr_down_s")
-                dir_txt = t(L, "tr_steady", d=d)
-            else:
-                dir_txt = t(L, "tr_up" if comp["direction"] == "up" else "tr_down")
-            span = t(L, "tr_span_month" if comp is res.get("month") else "tr_span_week")
-            head = t(L, "tr_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), dir=dir_txt, span=span,
-                     now=_money(now["price_rs_qtl"]), d_now=_date(now["date"], L), old=_money(comp["price_rs_qtl"]),
-                     d_old=_date(comp["date"], L), diff=_signed(comp["change_rs_qtl"]), pct=f"{comp['change_pct']:+g}")
-            if res.get("week") and res.get("month") and comp is res["week"]:
-                details.append(t(L, "tr_month", date=_date(res["month"]["date"], L),
-                                 price=_money(res["month"]["price_rs_qtl"])))
+    head = t(L, "tr2_head", icon=icon, crop=r.n(crop), mandi=r.n(mandi), now=_money(now["price_rs_qtl"]),
+             d_now=_date(now["date"], L), arrow=res.get("arrow") or "")
+    parts = [("week", "tr2_week"), ("month", "tr2_month"), ("same_week_last_year", "tr2_year")]
+    if f.get("time") == "last_month":
+        parts = [parts[1], parts[0], parts[2]]
+    elif f.get("time") == "last_year":
+        parts = [parts[2], parts[0], parts[1]]
+    details = [_trend_line(r, res[k], span, now) for k, span in parts if res.get(k)]
+    if f.get("time") == "last_year" and not res.get("same_week_last_year"):
+        y = res.get("same_day_last_year")
+        if y:
+            details.insert(0, t(L, "tr_year", date=_date(y["date"], L), price=_money(y["price_rs_qtl"])))
         else:
-            head = t(L, "pt_last", icon=icon, crop=r.n(crop), mandi=r.n(mandi), price=_money(now["price_rs_qtl"]),
-                     date=_date(now["date"], L), market=", ".join(res.get("markets") or [])[:40])
-        if res.get("same_day_last_year"):
-            y = res["same_day_last_year"]
-            details.append(t(L, "tr_year", date=_date(y["date"], L), price=_money(y["price_rs_qtl"])))
+            from datetime import date, timedelta
+            ago = (date.fromisoformat(res.get("as_of") or now["date"]) - timedelta(days=365)).isoformat()
+            details.insert(0, t(L, "tr2_no_year", crop=r.n(crop), date=_date(ago, L),
+                                why=t(L, "tr2_why_wheat") if crop == "Wheat" else ""))
     if res.get("days_since_latest", 0) > 14:
         details.insert(0, t(L, "tr_old", date=_date(now["date"], L)))
     if crop == "Wheat":
-        details.append(_msp_line(L))
+        details = details[:MAX_DETAIL - 1 - (1 if note else 0)] + [_msp_line(L)]
     return _compose(head, details, note)
 
 
@@ -608,25 +701,29 @@ def mandi_info(f, r, message, history):
         return general_chat.nearest_no_crop_reply(mandi if mandi in SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS
                                                   else DEFAULT_BUY_MANDI, L)
     if sub in ("timing", "phone"):
-        return t(L, "mi_timing" if sub == "timing" else "mi_phone", mandi=r.n(mandi) if mandi else t(L, "mi_your"))
+        honest = t(L, "mi_timing" if sub == "timing" else "mi_phone", mandi=r.n(mandi) if mandi else t(L, "mi_your"))
+        import intent_router
+        if sub == "timing" and any(w in message.lower() for w in intent_router.MANDI_TIMING[-8:]):
+            honest = t(L, "mi2_hours", mandi=r.n(mandi) if mandi else t(L, "mi_your"))   # holidays
+        if not mandi:
+            return honest
+        import market_tools
+        res = r.call("get_mandi_info", market_tools.tool_get_mandi_info, mandi=mandi)
+        names = [m["market"] for m in (res.get("markets") or [])[:5]] if isinstance(res, dict) else []
+        return _compose(honest, [t(L, "mi2_list_tail", items=", ".join(names))] if names else [])
+    import market_tools
     mandi = mandi or DEFAULT_BUY_MANDI
     district = mo.MANDI_DISTRICTS.get(mandi, (None, mandi))[1]
-    ov = r.overview(mandi)
-    names = []
-    if isinstance(ov, dict) and "error" not in ov:
-        for o in (ov.get("our_crops") or []) + (ov.get("others") or []):
-            for m in o.get("markets") or [o.get("market")]:
-                if m and m not in names:
-                    names.append(m)
-    if not names:
-        import nearest_mandi as nm
-        for c in SUPPORTED_CROPS:
-            for d in nm.district_markets(c, mandi):
-                if d["market"] not in names:
-                    names.append(d["market"])
-    if not names:
-        return t(L, "mi_list_none", district=r.n(district))
-    return t(L, "mi_list", district=r.n(district), items=", ".join(names[:8]))
+    res = r.call("get_mandi_info", market_tools.tool_get_mandi_info, mandi=mandi)
+    markets = res.get("markets") or [] if isinstance(res, dict) else []
+    hours = t(L, "mi2_hours", mandi=r.n(mandi))
+    if not markets:
+        return _compose(t(L, "mi_list_none", district=r.n(district)), [], hours)
+    items = ", ".join(t(L, "mi2_item", market=m["market"], date=_date(m["last_trade_date"], L)) for m in markets[:6])
+    head = t(L, "mi2_head", n=len(markets), district=r.n(district), items=items)
+    top = markets[0]
+    crops = ", ".join(r.n(c) for c in top["crops"])
+    return _compose(head, [t(L, "mi2_crops", market=top["market"], crops=crops)], hours)
 
 
 # ── Small talk, out of scope, unclear ────────────────────────────────────────
@@ -772,12 +869,20 @@ def _dispatch(f, r, message, history, out):
     return HANDLERS[intent](f, r, message, history)
 
 
-def answer(frame: dict, message: str, history: list | None = None, lang: str = "en") -> dict:
-    """Deterministic short answer for a frame from intent_router.understand (never raises)."""
+def answer(frame: dict, message: str, history: list | None = None, lang: str = "en", commodity: str | None = None) -> dict:
+    """
+    Deterministic short answer for a frame from intent_router.understand (never raises).
+    commodity: a crop outside our 4 (market_tools.find_commodity) -> today's live price only.
+    """
     r = _Run(lang)
     out = {"lang": lang, "followups": None, "intent": frame.get("intent")}
+    if commodity:
+        out["followups"] = [r.chip("fu_prices_in", mandi=r.n(frame.get("place") or DEFAULT_BUY_MANDI))] + [
+            r.chip("fu_price_in", crop=r.n(c), mandi=r.n(frame.get("place") or DEFAULT_BUY_MANDI))
+            for c in SUPPORTED_CROPS[:2]]
     try:
-        reply = _dispatch(frame, r, message, history or [], out)
+        reply = (commodity_price(frame, r, message, history or [], commodity) if commodity
+                 else _dispatch(frame, r, message, history or [], out))
     except Exception as e:  # never let one handler crash the chat
         logging.exception(f"farmer_answers failed for {frame.get('intent')}: {e}")
         reply = t(lang, "generic_err")

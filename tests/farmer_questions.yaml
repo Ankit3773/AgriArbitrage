@@ -72,8 +72,8 @@ questions:
     lang: "en"
     category: "A"
     text: "gobhi ka bhaav"
-    expected_behaviour: "Cauliflower is not one of our 4 crops: polite reply listing what is supported."
-    must_contain: ["@crop_list"]
+    expected_behaviour: "Not one of our 4 crops: today's live price if Agmarknet reports it (saying forecasts cover only our 4 crops), else the polite supported list. (Changed 2026-12-03: get_price works for any live commodity.)"
+    must_contain: ["@price|@crop_list"]
     must_not: ["@dead_end"]
 
   - id: "A05"
@@ -152,8 +152,8 @@ questions:
     lang: "pa"
     category: "A"
     text: "ਗੋਭੀ ਦਾ ਭਾਅ"
-    expected_behaviour: "Cauliflower is not supported: polite Punjabi reply listing our crops."
-    must_contain: ["@crop_list"]
+    expected_behaviour: "Not one of our 4 crops: today's live price if Agmarknet reports it (saying forecasts cover only our 4 crops), else the polite supported list. (Changed 2026-12-03: get_price works for any live commodity.)"
+    must_contain: ["@price|@crop_list"]
     must_not: ["@dead_end"]
 
   - id: "A15"
@@ -163,6 +163,30 @@ questions:
     expected_behaviour: "Today's onion price at Jalandhar in Punjabi."
     must_contain: ["@price", "ਜਲੰਧਰ"]
     must_not: ["@dead_end", "@capability"]
+
+  - id: "A16"
+    lang: "en"
+    category: "A"
+    text: "matar ka rate jalandhar"
+    expected_behaviour: "Peas: today's live price in Jalandhar district if reported, with the no-forecast line; else the polite supported list."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A17"
+    lang: "hi"
+    category: "A"
+    text: "अमृतसर में फूलगोभी का भाव"
+    expected_behaviour: "Cauliflower: today's live price in Amritsar district if reported (forecasts only for our 4 crops); else the supported list."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability"]
+
+  - id: "A18"
+    lang: "pa"
+    category: "A"
+    text: "ਝੋਨੇ ਦਾ ਭਾਅ ਲੁਧਿਆਣਾ"
+    expected_behaviour: "Paddy: live price if reported today, else the polite supported list (no MSP of wheat, no made-up number)."
+    must_contain: ["@price|@crop_list"]
+    must_not: ["@dead_end", "@capability", "@msp"]
 
   # ── B. Compare / trend ─────────────────────────────────────────────────────
   - id: "B01"
@@ -259,6 +283,30 @@ questions:
     text: "ਪਿਛਲੇ ਸਾਲ ਇਸ ਵੇਲੇ ਕਣਕ ਦਾ ਭਾਅ ਕੀ ਸੀ"
     expected_behaviour: "Wheat price around this date last year, or an honest 'not available'."
     must_contain: ["@price|@honest"]
+    must_not: ["@capability"]
+
+  - id: "B13"
+    lang: "en"
+    category: "B"
+    text: "aas paas ki mandiyon mein aloo ka bhav compare karo"
+    expected_behaviour: "Potato price in Amritsar and the nearest mandis: price, date and km each, highest first."
+    must_contain: ["@price", "@date", "@km"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "B14"
+    lang: "hi"
+    category: "B"
+    text: "सब मंडियों में प्याज का भाव"
+    expected_behaviour: "Onion price in all our mandis with dates, the highest named."
+    must_contain: ["@price", "@date", "@mandi"]
+    must_not: ["@capability", "@dead_end"]
+
+  - id: "B15"
+    lang: "pa"
+    category: "B"
+    text: "ਪਿਛਲੇ ਮਹੀਨੇ ਤੋਂ ਆਲੂ ਦਾ ਭਾਅ ਕਿੰਨਾ ਬਦਲਿਆ"
+    expected_behaviour: "Potato change over the last month in simple words (Rs and %), with dates."
+    must_contain: ["@price", "@date", "ਵਧ|ਘੱਟ|ਉਹੀ"]
     must_not: ["@capability"]
 
   # ── C. Selling decision ────────────────────────────────────────────────────
@@ -758,6 +806,22 @@ questions:
     expected_behaviour: "Honest: no mandi timings in our data."
     must_contain: ["@honest"]
     must_not: []
+
+  - id: "G12"
+    lang: "en"
+    category: "G"
+    text: "Ludhiana district mein kaun si mandiyan hai"
+    expected_behaviour: "Markets in Ludhiana district from Agmarknet records, with last trade dates; timings not in data."
+    must_contain: ["APMC", "@date"]
+    must_not: ["@capability"]
+
+  - id: "G13"
+    lang: "hi"
+    category: "G"
+    text: "जालंधर मंडी में छुट्टी कब होती है"
+    expected_behaviour: "Honest: holidays are not in our data; points to the market committee / KCC."
+    must_contain: ["@honest"]
+    must_not: ["@phone"]
 
   # ── H. Conversation basics ─────────────────────────────────────────────────
   - id: "H01"
