@@ -50,6 +50,10 @@ CATEGORY_NAMES = OrderedDict([
     ("E", "Storage / time"), ("F", "Government / MSP"), ("G", "Mandi info"),
     ("H", "Conversation basics"), ("I", "Out of scope"), ("J", "Units and numbers"),
     ("K", "Multi-turn follow-ups"),
+    ("L", "Trader's offer check"), ("M", "Rumour check"), ("N", "Reverse money"), ("O", "Several crops"),
+    ("P", "Season / best month"), ("Q", "Distance / sharing"), ("R", "Quality / grade"),
+    ("S", "Payment / paperwork"), ("T", "Voice / spelling"), ("U", "Hard numbers / units"),
+    ("V", "Trust / explain"), ("W", "Emotional / safety"),
 ])
 FLAG_WEIGHTS = {"error": 10, "crop_menu": 4, "repeat": 4, "must_not": 3, "wrong_lang": 3, "missing": 2, "long": 1}
 FLAG_ORDER = ["crop_menu", "repeat", "missing", "must_not", "error", "long", "wrong_lang"]
