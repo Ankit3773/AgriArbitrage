@@ -15,6 +15,8 @@ browser does). Each reply is checked for:
   error       run_chat raised an exception
   long        more than 120 words (too long to listen to)
   wrong_lang  reply not in the farmer's language (script share)
+  conv        (question) its follow-up conversation ("for: <id>" in the bank) did not pass every turn,
+              so a fair ask alone is never a pass
 
 Usage:
   python3 eval_farmer.py                 # offline rule-based bot (DEMO_MODE=1), no LLM calls
@@ -55,8 +57,8 @@ CATEGORY_NAMES = OrderedDict([
     ("S", "Payment / paperwork"), ("T", "Voice / spelling"), ("U", "Hard numbers / units"),
     ("V", "Trust / explain"), ("W", "Emotional / safety"),
 ])
-FLAG_WEIGHTS = {"error": 10, "crop_menu": 4, "repeat": 4, "must_not": 3, "wrong_lang": 3, "missing": 2, "long": 1}
-FLAG_ORDER = ["crop_menu", "repeat", "missing", "must_not", "error", "long", "wrong_lang"]
+FLAG_WEIGHTS = {"conv": 2, "error": 10, "crop_menu": 4, "repeat": 4, "must_not": 3, "wrong_lang": 3, "missing": 2, "long": 1}
+FLAG_ORDER = ["crop_menu", "repeat", "missing", "must_not", "error", "long", "wrong_lang", "conv"]
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -362,7 +364,8 @@ def run(mode: str, only: list, sleep: float, verbose: bool, with_conversations: 
         _progress(i, len(questions), q["id"], res, chk)
     if not with_conversations:
         return rows
-    convs = [c for c in bank["conversations"] if _selected(c["id"], only) or _selected("K", only)]
+    convs = [c for c in bank["conversations"] if _selected(c["id"], only) or _selected("K", only)
+             or (c.get("for") and (_selected(c["for"], only) or _selected(c["for"][0], only)))]
     for c in convs:
         history, pending, prev, last_res = [], None, None, {}
         for k, turn in enumerate(c["turns"], 1):
@@ -381,7 +384,7 @@ def run(mode: str, only: list, sleep: float, verbose: bool, with_conversations: 
             reply = res.get("reply") or ""
             history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
             pending, prev, last_res = res.get("pending"), reply, res
-    return rows
+    return link_conversations(rows, bank)
 
 
 def rescore(mode: str, path: str = CSV_PATH) -> list:
@@ -406,6 +409,27 @@ def rescore(mode: str, path: str = CSV_PATH) -> list:
                          turn=r["turn"], text=r["text"], lang=lang, category=r["category"]))
         if r["conversation"]:
             prev[r["conversation"]] = r["reply"]
+    return link_conversations(rows, bank)
+
+
+def link_conversations(rows: list, bank: dict) -> list:
+    """A question with a follow-up conversation ("for": its id) passes only if every turn of it passed."""
+    convs_for = defaultdict(list)
+    for c in bank["conversations"]:
+        if c.get("for"):
+            convs_for[c["for"]].append(c["id"])
+    turns = defaultdict(list)
+    for r in rows:
+        if r["conversation"]:
+            turns[r["conversation"]].append(r)
+    for r in rows:
+        if r["conversation"] or r["id"] not in convs_for:
+            continue
+        ran = [t for cid in convs_for[r["id"]] for t in turns.get(cid, [])]
+        if not ran or any(t["pass"] != "yes" for t in ran):
+            flags = [f for f in r["flags"].split(";") if f] + ["conv"]
+            r["flags"], r["pass"] = ";".join(flags), "no"
+            r["score"] = int(r["score"]) + FLAG_WEIGHTS["conv"]
     return rows
 
 

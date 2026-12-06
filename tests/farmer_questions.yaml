@@ -2021,3 +2021,258 @@ conversations:
         expected_behaviour: "Best place to sell that quantity of potato from Amritsar, net rupees."
         must_contain: ["@price", "@mandi"]
         must_not: ["@dead_end"]
+
+  # ── Follow-up conversations for the L–W questions marked ask_ok / menu_ok ──
+  # ("for": the question only passes if this conversation passes too; the last turn
+  #  must hold the real answer, so a fair ask alone is not a pass)
+
+  - id: "K18"
+    lang: "en"
+    for: "L01"
+    title: "L01: follow-up answered"
+    turns:
+      - text: "vyapari 1800 de raha hai aloo ka, sahi hai?"
+        expected_behaviour: "Compares the ₹1,800 potato offer with today's / latest price at the home mandi and nearby ones; says fair or low with the gap in rupees."
+        ask_ok: true
+        must_contain: ["@price", "1,800|1800", "fair|low|good|below|above|less|more|higher|lower|kam|zyada|theek|sahi"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "Amritsar"
+        expected_behaviour: "Offer ₹1,800 vs potato at Amritsar and nearby: fair or low, gap in rupees."
+        must_contain: ["@price", "1,800|1800", "fair|low|good|below|above|less|more|higher|lower|kam|zyada|theek|sahi", "Amritsar"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K19"
+    lang: "hi"
+    for: "L02"
+    title: "L02: follow-up answered"
+    turns:
+      - text: "आढ़ती 2200 दे रहा है प्याज का, कम है क्या?"
+        expected_behaviour: "Compares the ₹2,200 onion offer with the latest mandi prices; says fair or low with the gap in rupees (Hindi)."
+        ask_ok: true
+        must_contain: ["@price", "2,200|2200", "कम|ठीक|सही|ज़्यादा|ज्यादा|अधिक|बेहतर|उचित|नीचे|ऊपर"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "अमृतसर"
+        expected_behaviour: "Offer ₹2,200 vs onion at Amritsar and nearby: fair or low, gap in rupees (Hindi)."
+        must_contain: ["@price", "2,200|2200", "कम|ठीक|सही|ज़्यादा|ज्यादा|अधिक|बेहतर|उचित|नीचे|ऊपर", "अमृतसर"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K20"
+    lang: "pa"
+    for: "L03"
+    title: "L03: follow-up answered"
+    turns:
+      - text: "ਆੜ੍ਹਤੀ ਟਮਾਟਰ ਦਾ 1500 ਦੇ ਰਿਹਾ, ਠੀਕ ਹੈ?"
+        expected_behaviour: "Compares the ₹1,500 tomato offer with the latest mandi prices; fair or low with the gap in rupees (Punjabi)."
+        ask_ok: true
+        must_contain: ["@price", "1,500|1500", "ਘੱਟ|ਠੀਕ|ਸਹੀ|ਵੱਧ|ਜ਼ਿਆਦਾ|ਜ਼ਿਆਦਾ|ਵਧੀਆ|ਉੱਪਰ|ਹੇਠਾਂ"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "ਅੰਮ੍ਰਿਤਸਰ"
+        expected_behaviour: "Offer ₹1,500 vs tomato at Amritsar and nearby: fair or low, gap in rupees (Punjabi)."
+        must_contain: ["@price", "1,500|1500", "ਘੱਟ|ਠੀਕ|ਸਹੀ|ਵੱਧ|ਜ਼ਿਆਦਾ|ਜ਼ਿਆਦਾ|ਵਧੀਆ|ਉੱਪਰ|ਹੇਠਾਂ", "ਅੰਮ੍ਰਿਤਸਰ"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K21"
+    lang: "hi"
+    for: "M03"
+    title: "M03: follow-up answered"
+    turns:
+      - text: "पड़ोसी कह रहा टमाटर का भाव गिरेगा"
+        expected_behaviour: "Gives the model's tomato forecast with its uncertainty (error %), not a yes/no to the neighbour's claim."
+        ask_ok: true
+        must_contain: ["@price", "%|अनुमान|±|गलती|ग़लती|फ़र्क|फर्क|अंतर"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "जालंधर"
+        expected_behaviour: "Tomato at Jalandhar: model forecast with its error range, not a yes/no to the rumour."
+        must_contain: ["@price", "%|अनुमान|±|गलती|ग़लती|फ़र्क|फर्क|अंतर", "जालंधर"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K22"
+    lang: "en"
+    for: "N01"
+    title: "N01: follow-up answered"
+    turns:
+      - text: "mujhe 2 lakh chahiye, kitna aloo bechna padega"
+        expected_behaviour: "Quintals of potato needed for ₹2,00,000 at the best net price."
+        ask_ok: true
+        must_contain: ["@price", "quintal|qtl", "2,00,000|2 lakh"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "Amritsar"
+        expected_behaviour: "Quintals of potato from Amritsar needed for ₹2,00,000 at the best net price."
+        must_contain: ["@price", "quintal|qtl", "2,00,000|2 lakh"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K23"
+    lang: "pa"
+    for: "N02"
+    title: "N02: follow-up answered"
+    turns:
+      - text: "ਮੈਨੂੰ 50,000 ਚਾਹੀਦੇ, ਕਿੰਨਾ ਪਿਆਜ਼ ਵੇਚਾਂ"
+        expected_behaviour: "Quintals of onion needed for ₹50,000 at the best net price (Punjabi)."
+        ask_ok: true
+        must_contain: ["@price", "ਕੁਇੰਟਲ|ਕੁਇੰ", "50,000"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "ਅੰਮ੍ਰਿਤਸਰ"
+        expected_behaviour: "Quintals of onion from Amritsar needed for ₹50,000 at the best net price (Punjabi)."
+        must_contain: ["@price", "ਕੁਇੰਟਲ|ਕੁਇੰ", "50,000"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K24"
+    lang: "hi"
+    for: "N03"
+    title: "N03: follow-up answered"
+    turns:
+      - text: "1 लाख के लिए कितना गेहूं बेचना होगा"
+        expected_behaviour: "Quintals of wheat needed for ₹1,00,000 at the best net price (nearby market or MSP 2,585)."
+        ask_ok: true
+        must_contain: ["@price", "क्विंटल|क्वि", "1,00,000|1 लाख"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "अमृतसर"
+        expected_behaviour: "Quintals of wheat from Amritsar needed for ₹1,00,000 (nearby market or MSP)."
+        must_contain: ["@price", "क्विंटल|क्वि", "1,00,000|1 लाख"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K25"
+    lang: "en"
+    for: "Q01"
+    title: "Q01: follow-up answered"
+    turns:
+      - text: "kitni door tak le jaana fayde ka hai 10 quintal pyaaz"
+        expected_behaviour: "For 10 qtl onion: how far it still pays (markets with km and net gain), from the cost model."
+        ask_ok: true
+        must_contain: ["@km", "@price", "@qty:10"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "Amritsar"
+        expected_behaviour: "10 qtl onion from Amritsar: how far it still pays, markets with km and net gain."
+        must_contain: ["@km", "@price", "@qty:10"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K26"
+    lang: "en"
+    for: "Q02"
+    title: "Q02: follow-up answered"
+    turns:
+      - text: "padosi ke saath truck share karein to bhada kitna bachega"
+        expected_behaviour: "Sharing a bigger vehicle: freight per farmer alone vs shared, saving in rupees (asks quantity / route if needed)."
+        ask_ok: true
+        must_contain: ["@price", "truck|tempo|vehicle|gaadi", "share|shared|per farmer|each|saath|bachat|bachega|save|saving"]
+        must_not: ["@dead_end", "@capability"]
+      - text: "pyaaz hai, mera 10 quintal aur padosi ka 10 quintal"
+        expected_behaviour: "Onion, 10 + 10 qtl: shared vehicle (asks the mandi if needed)."
+        ask_ok: true
+        must_contain: ["@price", "truck|tempo|vehicle|gaadi", "share|shared|per farmer|each|saath|bachat|bachega|save|saving"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "Amritsar"
+        expected_behaviour: "Onion 10 + 10 qtl from Amritsar: freight alone vs one shared vehicle, saving per farmer in rupees."
+        must_contain: ["@price", "truck|tempo|vehicle|gaadi", "share|shared|per farmer|each|saath|bachat|bachega|save|saving"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K27"
+    lang: "pa"
+    for: "Q03"
+    title: "Q03: follow-up answered"
+    turns:
+      - text: "ਅਸੀਂ 3 ਕਿਸਾਨ ਮਿਲ ਕੇ 60 ਕੁਇੰਟਲ ਆਲੂ ਲੈ ਜਾਈਏ ਤਾਂ?"
+        expected_behaviour: "60 qtl potato together: bigger vehicle tier, freight per farmer and the saving vs going alone (Punjabi)."
+        ask_ok: true
+        must_contain: ["@price", "@qty:60", "ਟਰੱਕ|ਟੈਂਪੂ|ਟੈਂਪੋ|ਗੱਡੀ|truck|tempo", "ਕਿਸਾਨ"]
+        must_not: ["@dead_end", "@capability"]
+      - tap: "ਅੰਮ੍ਰਿਤਸਰ"
+        expected_behaviour: "60 qtl potato from Amritsar together: vehicle tier, freight per farmer and the saving (Punjabi)."
+        must_contain: ["@price", "@qty:60", "ਟਰੱਕ|ਟੈਂਪੂ|ਟੈਂਪੋ|ਗੱਡੀ|truck|tempo", "ਕਿਸਾਨ"]
+        must_not: ["@dead_end", "@capability"]
+
+  - id: "K28"
+    lang: "en"
+    for: "T04"
+    title: "T04: follow-up answered"
+    turns:
+      - text: "gehu bechna hai amratsar"
+        expected_behaviour: "Understood as selling wheat from Amritsar (asks quantity, or nearby markets / MSP)."
+        ask_ok: true
+        must_contain: ["@price", "Amritsar", "wheat|gehu|gehun"]
+        must_not: ["@dead_end", "@capability", "@scope"]
+      - text: "20 quintal"
+        expected_behaviour: "20 qtl wheat from Amritsar: nearby markets or MSP with rupees."
+        must_contain: ["@price", "Amritsar", "wheat|gehu|gehun", "@qty:20"]
+        must_not: ["@dead_end", "@capability", "@scope"]
+
+  - id: "K29"
+    lang: "en"
+    for: "T06"
+    title: "T06: follow-up answered"
+    turns:
+      - text: "onion kinne da?"
+        expected_behaviour: "Understood as the onion price (default mandi or asks the mandi)."
+        ask_ok: true
+        must_contain: ["@price", "onion"]
+        must_not: ["@dead_end", "@capability", "@scope"]
+      - tap: "Jalandhar"
+        expected_behaviour: "Onion price at Jalandhar."
+        must_contain: ["@price", "onion", "Jalandhar"]
+        must_not: ["@dead_end", "@capability", "@scope"]
+
+  - id: "K30"
+    lang: "en"
+    for: "U01"
+    title: "U01: follow-up answered"
+    turns:
+      - text: "dedh sau quintal aloo"
+        expected_behaviour: "Reads 'dedh sau' as 150 quintal of potato (asks the home mandi or answers)."
+        ask_ok: true
+        must_contain: ["@price", "@qty:150"]
+        must_not: ["@qty:100", "@qty:1.5"]
+      - tap: "Amritsar"
+        expected_behaviour: "150 qtl potato from Amritsar: where to sell with net rupees."
+        must_contain: ["@price", "@qty:150"]
+        must_not: ["@qty:100", "@qty:1.5"]
+
+  - id: "K31"
+    lang: "hi"
+    for: "U02"
+    title: "U02: follow-up answered"
+    turns:
+      - text: "ढाई टन प्याज"
+        expected_behaviour: "Reads 'ढाई टन' as 25 quintal of onion."
+        ask_ok: true
+        must_contain: ["@price", "@qty:25"]
+        must_not: ["@qty:2", "@qty:2.5"]
+      - tap: "अमृतसर"
+        expected_behaviour: "25 qtl onion from Amritsar: where to sell with net rupees (Hindi)."
+        must_contain: ["@price", "@qty:25"]
+        must_not: ["@qty:2", "@qty:2.5"]
+
+  - id: "K32"
+    lang: "en"
+    for: "U03"
+    title: "U03: follow-up answered"
+    turns:
+      - text: "sava sau quintal gehun"
+        expected_behaviour: "Reads 'sava sau' as 125 quintal of wheat."
+        ask_ok: true
+        must_contain: ["@price", "@qty:125"]
+        must_not: ["@qty:100", "@dead_end"]
+      - tap: "Amritsar"
+        expected_behaviour: "125 qtl wheat from Amritsar: nearby markets or MSP with rupees."
+        must_contain: ["@price", "@qty:125"]
+        must_not: ["@qty:100", "@dead_end"]
+
+  - id: "K33"
+    lang: "pa"
+    for: "U04"
+    title: "U04: follow-up answered"
+    turns:
+      - text: "ਸਵਾ ਸੌ ਕੁਇੰਟਲ"
+        expected_behaviour: "Reads 'ਸਵਾ ਸੌ' as 125 quintal; asking which crop is fair."
+        menu_ok: true
+        ask_ok: true
+        must_contain: ["@qty:125"]
+        must_not: ["@qty:100"]
+      - tap: "ਆਲੂ"
+        expected_behaviour: "Crop chosen: potato, 125 qtl (asks the mandi if needed)."
+        ask_ok: true
+        must_contain: ["@qty:125"]
+        must_not: ["@qty:100"]
+      - tap: "ਅੰਮ੍ਰਿਤਸਰ"
+        expected_behaviour: "125 qtl potato from Amritsar: where to sell with net rupees (Punjabi)."
+        must_contain: ["@qty:125", "@price"]
+        must_not: ["@qty:100"]
