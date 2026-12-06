@@ -50,6 +50,9 @@ ROUTES = [
     ("asdfgh", "unclear", None),
     ("vyapari 1800 de raha hai aloo ka, sahi hai?", "offer_check", "Potato"),
     ("rate bahut kam hai, ghata ho gaya, kya karun", "distress", None),
+    ("mere paas aloo bhi hai pyaaz bhi, pehle kaunsa bechun", "multi_crop", "Potato"),
+    ("kis mahine pyaaz sabse mehenga hota hai", "season", "Onion"),
+    ("mujhe 2 lakh chahiye, kitna aloo bechna padega", "money_target", "Potato"),
 ]
 
 

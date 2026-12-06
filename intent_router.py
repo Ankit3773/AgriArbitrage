@@ -32,10 +32,11 @@ from chat_scope import (
 )
 
 INTENTS = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
-           "cost", "storage", "msp", "mandi_info", "offer_check", "distress", "smalltalk", "out_of_scope", "unclear")
+           "cost", "storage", "msp", "mandi_info", "offer_check", "distress", "multi_crop", "season", "money_target",
+           "smalltalk", "out_of_scope", "unclear")
 # Intents that answer a question with data: a later bare "Delhi?" / "aur?" / "kal?" continues them.
 CONTENT = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
-           "cost", "storage", "msp", "mandi_info", "offer_check")
+           "cost", "storage", "msp", "mandi_info", "offer_check", "multi_crop", "season", "money_target")
 # Intents that keep the conversation's details for the next turn without using them in this answer.
 NON_CONTENT = ("smalltalk", "out_of_scope", "unclear", "distress")
 QTY_INTENTS = ("where_to_sell", "earnings", "sell_or_wait", "cost", "storage")
@@ -331,6 +332,16 @@ def classify(message: str, e: dict | None = None):
         if _any(low, PROCURE_WORDS) or (_any(low, WHEN_WORDS) and not _any(low, WHERE_WORDS)):
             return "msp", "procurement"
         return "msp", ("where" if _any(low, WHERE_WORDS) or sells else "rate")
+    import money_target
+    import multi_crop
+    import seasonality
+    if money_target.parse_money_target(message):
+        return "money_target", None        # "mujhe 2 lakh chahiye": quintals needed at the best net price
+    season = seasonality.asks_season(message)
+    if season:
+        return "season", season            # "kis mahine" = best / worst month; "April tak rukun?" = hold
+    if multi_crop.asks_several(message, e["crops"]):
+        return "multi_crop", None          # every crop named, each with its quantity
     if _any(low, ACCURACY_WORDS) and not e["crop"]:
         return "unclear", "accuracy"
     if (_any(low, COMPARE_STRONG) or (_any(low, PRICE_WORDS) and _any(low, MANDIS_PLURAL))) and len(e["mandis"]) < 2 \
@@ -358,6 +369,8 @@ def classify(message: str, e: dict | None = None):
             if sub == "spoilage" and waits:
                 continue  # "kal tak rukun to kharab to nahi hoga?" = sell today or wait
             if _any(low, words):
+                if sub == "route" and _any(low, STORAGE_WORDS):
+                    break     # "storage da kharcha?" = what holding costs, not freight
                 return "cost", sub
     storage = _any(low, STORAGE_WORDS)
     if storage and (_any(low, HOW_LONG) or not (sells or _any(low, WAIT_WORDS))):
@@ -408,7 +421,8 @@ def is_more(message: str) -> bool:
 def _empty() -> dict:
     return {"intent": None, "sub": None, "crop": None, "quantity_qtl": None, "origin": None, "target": None,
             "place": None, "time": None, "mandis": [], "prices": [], "followup": False, "src": {},
-            "lang_switch": None, "matched": False, "ask": None, "asked_origin": False, "new_info": False}
+            "lang_switch": None, "matched": False, "ask": None, "asked_origin": False, "new_info": False,
+            "amount": None, "crop_qty": [], "month": None}
 
 
 def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
@@ -418,6 +432,9 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     f = _empty()
     f["mandis"], f["prices"] = e["mandis"], e["prices"]
     f["matched"] = intent is not None
+    if intent == "storage" and prev.get("intent") == "season" and prev.get("sub") == "hold" and prev.get("month") \
+            and not (e["crop"] and e["crop"] != prev.get("crop")):
+        intent, sub = "season", "hold"    # "storage da kharcha?" right after "April tak rukun?" = that hold's cost
     has_entity = bool(e["crop"] or e["mandis"] or e["quantity_qtl"] or e["time"])
     prev_content = prev.get("intent") in CONTENT
 
@@ -500,6 +517,7 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     if intent == "price_today" and e["target"] and not e["place"]:
         f["place"] = e["target"]
     f["src"] = src
+    _details(f, prev, message, intent)
     f["new_info"] = any(v == "message" for v in src.values()) or bool(f["matched"])
     f["asked_origin"] = bool(prev.get("asked_origin") or prev.get("ask") == "origin")
     f["ask"] = _needs(f)
@@ -513,6 +531,22 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     else:
         f["last_content"] = None
     return f
+
+
+def _details(f: dict, prev: dict, message: str, intent: str):
+    """Money target, every crop with its quantity, and the month: from this message, else carried over."""
+    import money_target
+    import multi_crop
+    import seasonality
+    same = f["followup"] and prev.get("intent") == intent
+    if intent == "money_target":
+        f["amount"] = money_target.parse_money_target(message) or (prev.get("amount") if same else None)
+    if intent == "multi_crop":
+        cq = multi_crop.crop_quantities(message)
+        f["crop_qty"] = cq if len(cq) >= 2 else (prev.get("crop_qty") or [] if same else cq)
+    if intent == "season":
+        held = f.get("sub") == "hold" and prev.get("intent") == "season" and prev.get("sub") == "hold"
+        f["month"] = seasonality.month_in(message) or (prev.get("month") if same or held else None)
 
 
 def _origin_need(f: dict):
@@ -537,6 +571,12 @@ def _needs(f: dict):
         return "crop" if not f.get("crop") else None
     if intent == "cost" and sub == "spoilage":
         return "crop" if not f.get("crop") else None
+    if intent == "money_target":
+        return "crop" if not f.get("crop") else _origin_need(f)
+    if intent == "multi_crop":
+        return None   # answered at once for every crop (Amritsar assumed and said if no mandi is known)
+    if intent == "season":
+        return "crop" if not f.get("crop") else None
     if intent == "offer_check":  # the crop, then the mandi of the offer (asked once; Amritsar assumed after)
         if not f.get("crop"):
             return "crop"
@@ -559,6 +599,7 @@ def understand(message: str, history: list | None = None, lang: str = "en", pend
         prev = {**_empty(), "intent": pend["intent"], "sub": pend.get("sub"), "crop": pend["crop"],
                 "quantity_qtl": pend["quantity_qtl"], "origin": pend["origin_mandi"], "target": pend.get("target"),
                 "ask": pend["ask"], "prices": parse_prices(pend["text"]) if pend["intent"] in ("earnings", "offer_check") else []}
+        _details(prev, {}, pend["text"], pend["intent"])
     f = _step(prev, message, pend["ask"] if pend else None)
     f["previous"] = prev
     f["retry"] = bool(pend and f["ask"] and f["ask"] == pend.get("ask") and f["intent"] == pend["intent"]
@@ -593,4 +634,5 @@ def clean_pending(pending) -> dict | None:
 LEGACY = {"price_today": "live_price", "mandi_overview": "mandi_overview", "compare": "mandi_overview",
           "trend": "forecast", "where_to_sell": "where_to_sell", "earnings": "profit", "sell_or_wait": "best_time",
           "cost": "cost", "storage": "best_time", "msp": "msp", "mandi_info": "nearby", "smalltalk": "general",
-          "out_of_scope": "general", "unclear": "general", "offer_check": "where_to_sell", "distress": "general"}
+          "out_of_scope": "general", "unclear": "general", "offer_check": "where_to_sell", "distress": "general",
+          "multi_crop": "where_to_sell", "season": "best_time", "money_target": "where_to_sell"}

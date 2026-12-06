@@ -1352,7 +1352,7 @@ def _provider_answer(message: str, safe_history: list, lang: str, data_source: s
 
 _GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
 
-_SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
+_SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait", "money_target", "multi_crop")
 # Selling decisions (where_to_sell / earnings / sell_or_wait) are answered by farmer_answers + sell_advisor in
 # every mode since 2026-12-03: ONE recommendation with the exact amount, the local option and one "why" line
 # must not depend on how an LLM words it. The LLM still has the same tools (rule 17) for free-form questions.
