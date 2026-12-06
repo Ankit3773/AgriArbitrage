@@ -48,6 +48,8 @@ ROUTES = [
     ("namaste", "smalltalk", None),
     ("aloo mein keeda lag gaya", "out_of_scope", "Potato"),
     ("asdfgh", "unclear", None),
+    ("vyapari 1800 de raha hai aloo ka, sahi hai?", "offer_check", "Potato"),
+    ("rate bahut kam hai, ghata ho gaya, kya karun", "distress", None),
 ]
 
 

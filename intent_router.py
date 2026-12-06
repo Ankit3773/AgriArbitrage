@@ -32,10 +32,12 @@ from chat_scope import (
 )
 
 INTENTS = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
-           "cost", "storage", "msp", "mandi_info", "smalltalk", "out_of_scope", "unclear")
+           "cost", "storage", "msp", "mandi_info", "offer_check", "distress", "smalltalk", "out_of_scope", "unclear")
 # Intents that answer a question with data: a later bare "Delhi?" / "aur?" / "kal?" continues them.
 CONTENT = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
-           "cost", "storage", "msp", "mandi_info")
+           "cost", "storage", "msp", "mandi_info", "offer_check")
+# Intents that keep the conversation's details for the next turn without using them in this answer.
+NON_CONTENT = ("smalltalk", "out_of_scope", "unclear", "distress")
 QTY_INTENTS = ("where_to_sell", "earnings", "sell_or_wait", "cost", "storage")
 MAX_QTY = 100000
 
@@ -313,6 +315,13 @@ def classify(message: str, e: dict | None = None):
 
     if lang_switch(message):
         return "smalltalk", "lang_switch"
+    import farmer_care
+    import offer_check
+    if offer_check.asks_offer(message):
+        # "vyapari 1800 de raha hai", "ਆੜ੍ਹਤੀ 1500 ਦੇ ਰਿਹਾ": an offer, not an arhtiya-commission question
+        return "offer_check", None
+    if farmer_care.asks_distress(message):
+        return "distress", None   # one calm line + practical options + Kisan Call Centre (farmer_answers.distress)
     for sub, words in OUT_OF_SCOPE:
         if _any(low, words):
             if sub == "weather" and e["crop"] and (sells or _any(low, WAIT_WORDS)):
@@ -481,7 +490,7 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     # A sell mandi carries over into follow-ups ("Delhi mein?" -> "kal?") and cost questions, not new questions.
     take("target", e["target"], f["followup"] or (intent == "cost" and prev.get("intent") in CONTENT))
     take("place", e["place"], keep)
-    if not f["prices"] and f["followup"] and intent == "earnings" and prev.get("prices"):
+    if not f["prices"] and f["followup"] and intent in ("earnings", "offer_check") and prev.get("prices"):
         f["prices"] = prev["prices"]  # "I bought at 1800 ... sell at 2200" survives the origin question
     take("time", e["time"], f["followup"] and intent in ("price_today", "trend"))
     if e["mandis"] and e["place"] in SUPPORTED_BUY_MANDIS and not e["target"] and f["followup"]:
@@ -494,7 +503,7 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     f["new_info"] = any(v == "message" for v in src.values()) or bool(f["matched"])
     f["asked_origin"] = bool(prev.get("asked_origin") or prev.get("ask") == "origin")
     f["ask"] = _needs(f)
-    if intent in ("smalltalk", "out_of_scope", "unclear"):
+    if intent in NON_CONTENT:
         # keep the conversation's details for the next turn without using them in this answer
         for k in ("crop", "quantity_qtl", "origin", "place"):
             if not f.get(k) and prev.get(k):
@@ -528,6 +537,10 @@ def _needs(f: dict):
         return "crop" if not f.get("crop") else None
     if intent == "cost" and sub == "spoilage":
         return "crop" if not f.get("crop") else None
+    if intent == "offer_check":  # the crop, then the mandi of the offer (asked once; Amritsar assumed after)
+        if not f.get("crop"):
+            return "crop"
+        return None if f.get("place") else _origin_need(f)
     return None
 
 
@@ -545,7 +558,7 @@ def understand(message: str, history: list | None = None, lang: str = "en", pend
         # the browser's open question survives even when the history was trimmed
         prev = {**_empty(), "intent": pend["intent"], "sub": pend.get("sub"), "crop": pend["crop"],
                 "quantity_qtl": pend["quantity_qtl"], "origin": pend["origin_mandi"], "target": pend.get("target"),
-                "ask": pend["ask"], "prices": parse_prices(pend["text"]) if pend["intent"] == "earnings" else []}
+                "ask": pend["ask"], "prices": parse_prices(pend["text"]) if pend["intent"] in ("earnings", "offer_check") else []}
     f = _step(prev, message, pend["ask"] if pend else None)
     f["previous"] = prev
     f["retry"] = bool(pend and f["ask"] and f["ask"] == pend.get("ask") and f["intent"] == pend["intent"]
@@ -580,4 +593,4 @@ def clean_pending(pending) -> dict | None:
 LEGACY = {"price_today": "live_price", "mandi_overview": "mandi_overview", "compare": "mandi_overview",
           "trend": "forecast", "where_to_sell": "where_to_sell", "earnings": "profit", "sell_or_wait": "best_time",
           "cost": "cost", "storage": "best_time", "msp": "msp", "mandi_info": "nearby", "smalltalk": "general",
-          "out_of_scope": "general", "unclear": "general"}
+          "out_of_scope": "general", "unclear": "general", "offer_check": "where_to_sell", "distress": "general"}
