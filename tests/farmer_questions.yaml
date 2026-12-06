@@ -2276,3 +2276,41 @@ conversations:
         expected_behaviour: "125 qtl potato from Amritsar: where to sell with net rupees (Punjabi)."
         must_contain: ["@qty:125", "@price"]
         must_not: ["@qty:100"]
+
+  - id: "K34"
+    lang: "en"
+    for: "U05"
+    title: "U05: maund size answered"
+    turns:
+      - text: "20 man aloo"
+        expected_behaviour: "Maund differs by place: ASKS how many kg a man is; never guesses a quantity."
+        must_contain: ["kg|kilo", "man|maund"]
+        must_not: ["@qty:8", "@qty:7.5", "@qty:7.46", "@qty:20", "@price"]
+      - tap: "40 kg"
+        expected_behaviour: "20 man x 40 kg = 8 quintal (asks the mandi if needed)."
+        ask_ok: true
+        must_contain: ["@qty:8", "@price"]
+        must_not: ["@qty:20"]
+      - tap: "Amritsar"
+        expected_behaviour: "8 qtl potato from Amritsar: where to sell with net rupees, the conversion shown."
+        must_contain: ["@qty:8", "@price", "20 man"]
+        must_not: ["@qty:20"]
+
+  - id: "K35"
+    lang: "en"
+    for: "U06"
+    title: "U06: bag size answered"
+    turns:
+      - text: "100 bori pyaaz"
+        expected_behaviour: "Bag size differs: ASKS how many kg per bori; never guesses a quantity."
+        must_contain: ["kg|kilo", "bori|bag|sack|katta"]
+        must_not: ["@qty:50", "@qty:40", "@qty:100", "@price"]
+      - text: "50 kilo"
+        expected_behaviour: "100 bori x 50 kg = 50 quintal (asks the mandi if needed)."
+        ask_ok: true
+        must_contain: ["@qty:50", "@price"]
+        must_not: ["@qty:0.5"]
+      - tap: "Amritsar"
+        expected_behaviour: "50 qtl onion from Amritsar: where to sell with net rupees, the conversion shown."
+        must_contain: ["@qty:50", "@price", "100 bori"]
+        must_not: ["@qty:0.5"]

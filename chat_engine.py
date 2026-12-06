@@ -1403,8 +1403,18 @@ def _ask_slot(frame: dict, message: str, lang: str, data_source: str, ctx: dict)
     ask, intent = frame["ask"], frame["intent"]
     crop = frame.get("crop")
     crop_name = local_name(crop, lang) if crop else ""
+    options = None
     if ask == "crop":
         q = t(lang, "ask_crop" if intent in _SELL_ASK_INTENTS else "ask_crop_any")
+    elif ask == "unit_size":
+        q = t(lang, "ask_unit_" + (frame.get("unit") or "bori"), n=f"{frame.get('count') or 1:g}")
+        options = {"slot": "unit_size", "items": [{"key": kg, "icon": "⚖️", "label": t(lang, "unit_kg_opt", kg=kg)}
+                                                  for kg in (40, 50)],
+                   "other": {"label": t(lang, "unit_other"), "placeholder": t(lang, "unit_other_ph")}}
+    elif ask == "quantity" and intent == "truck_share":
+        q = t(lang, "ask_share_qty")
+        options = {"slot": "quantity", "items": [],
+                   "other": {"label": t(lang, "unit_other"), "placeholder": t(lang, "share_ph")}}
     elif ask == "quantity":
         q = t(lang, "ask_qty", crop=crop_name)
     else:
@@ -1416,9 +1426,11 @@ def _ask_slot(frame: dict, message: str, lang: str, data_source: str, ctx: dict)
     pending = {"intent": intent, "sub": frame.get("sub"), "text": text[:500], "crop": crop,
                "quantity_qtl": frame.get("quantity_qtl"), "origin_mandi": frame.get("origin"),
                "target": frame.get("target"), "ask": ask}
+    if frame.get("count"):
+        pending.update(count=frame["count"], unit=frame.get("unit"))   # "20 man": the size question's context
     logging.info(f"[chat] provider=flow intent={intent} asked for {ask}")
     return {"reply": q, "tools_used": [], "tool_results": [], "provider": "flow", "lang": lang,
-            "data_source": data_source, "card": None, "options": _options(ask, lang), "pending": pending,
+            "data_source": data_source, "card": None, "options": options or _options(ask, lang), "pending": pending,
             "followups": [], "intent": intent, "_ctx": ctx}
 
 

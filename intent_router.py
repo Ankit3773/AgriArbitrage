@@ -33,12 +33,12 @@ from chat_scope import (
 
 INTENTS = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
            "cost", "storage", "msp", "mandi_info", "offer_check", "distress", "multi_crop", "season", "money_target",
-           "smalltalk", "out_of_scope", "unclear")
+           "truck_share", "paperwork", "trust", "smalltalk", "out_of_scope", "unclear")
 # Intents that answer a question with data: a later bare "Delhi?" / "aur?" / "kal?" continues them.
 CONTENT = ("price_today", "mandi_overview", "compare", "trend", "where_to_sell", "earnings", "sell_or_wait",
-           "cost", "storage", "msp", "mandi_info", "offer_check", "multi_crop", "season", "money_target")
+           "cost", "storage", "msp", "mandi_info", "offer_check", "multi_crop", "season", "money_target", "truck_share")
 # Intents that keep the conversation's details for the next turn without using them in this answer.
-NON_CONTENT = ("smalltalk", "out_of_scope", "unclear", "distress")
+NON_CONTENT = ("smalltalk", "out_of_scope", "unclear", "distress", "paperwork", "trust")
 QTY_INTENTS = ("where_to_sell", "earnings", "sell_or_wait", "cost", "storage")
 MAX_QTY = 100000
 
@@ -66,6 +66,107 @@ _UNIT = (r"(quintals?|qtls?|qtl|kwintal|kuintal|quintal|quintel|q|क्वि�
          r"|tonnes?|tons?|टन|ਟਨ|kgs?|kilos?|kilograms?|kilo|किलोग्राम|किलो|ਕਿਲੋਗ੍ਰਾਮ|ਕਿੱਲੋ|ਕਿਲੋ)"
          r"(?![a-z]|मी|ਮੀ)")  # not "किलोमीटर" / "ਕਿਲੋਮੀਟਰ" (km)
 _QTY_RE = re.compile(r"(\d+(?:\.\d+)?)\s*" + _UNIT)
+# Counted units whose size differs by place: never converted without asking "1 man / bori = kitne kilo?"
+COUNT_UNITS = {
+    "man": ["maunds", "maund", "mann", "man", "मन", "ਮਣ", "ਮੰਨ"],
+    "bori": ["boriyan", "boriya", "bori", "bora", "bore", "bags", "bag", "katte", "katta", "thaile", "thaila",
+             "sacks", "sack", "बोरियां", "बोरियाँ", "बोरी", "बोरा", "बोरे", "कट्टे", "कट्टा", "थैले", "थैला",
+             "ਬੋਰੀਆਂ", "ਬੋਰੀ", "ਬੋਰਾ", "ਬੋਰੇ", "ਥੈਲੇ", "ਥੈਲਾ", "ਗੱਟੇ", "ਗੱਟਾ", "ਕੱਟੇ", "ਕੱਟਾ"],
+}
+_COUNT_WORDS = sorted({w for ws in COUNT_UNITS.values() for w in ws}, key=len, reverse=True)
+_COUNT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(" + "|".join(re.escape(w) for w in _COUNT_WORDS) + r")"
+                       r"(?![a-zऀ-ॿ਀-੿])")
+_KG_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:kgs?|kilos?|kilograms?|किलोग्राम|किलो|ਕਿਲੋਗ੍ਰਾਮ|ਕਿੱਲੋ|ਕਿਲੋ)(?![a-z]|मी|ਮੀ)")
+MAX_UNIT_KG = 200
+
+# "dedh sau" = 150, "sava sau" = 125, "dhai sau" = 250, "saadhe teen sau" = 350, "paune do sau" = 175
+_PREFIX = {"sava": 0.25, "savaa": 0.25, "sawa": 0.25, "सवा": 0.25, "ਸਵਾ": 0.25,
+           "saadhe": 0.5, "sadhe": 0.5, "saade": 0.5, "sade": 0.5, "साढ़े": 0.5, "साढे": 0.5, "ਸਾਢੇ": 0.5,
+           "paune": -0.25, "pone": -0.25, "पौने": -0.25, "ਪੌਣੇ": -0.25}
+_SCALE = {"sau": 100, "सौ": 100, "ਸੌ": 100, "hazar": 1000, "hazaar": 1000, "hajar": 1000, "हज़ार": 1000,
+          "हजार": 1000, "ਹਜ਼ਾਰ": 1000, "ਹਜਾਰ": 1000}
+
+
+def _alt(words):
+    return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+
+
+_FOLLOW = r"\s*(?:" + _UNIT + r"|(?:" + _alt(_COUNT_WORDS) + r")(?![a-zऀ-ॿ਀-੿]))"
+_SPOKEN_RE = None
+
+
+def _spoken_re():
+    global _SPOKEN_RE
+    if _SPOKEN_RE is None:
+        b, e = r"(?<![\wऀ-ॿ਀-੿])", r"(?![a-zऀ-ॿ਀-੿])"
+        num = r"(?:\d+(?:\.\d+)?|" + _alt([w for w in NUMBER_WORDS if NUMBER_WORDS[w] < 100]) + r")"
+        _SPOKEN_RE = re.compile(
+            b + r"(?:(?P<pre>" + _alt(_PREFIX) + r")\s+)?(?:(?P<num>" + num + r")" + e + r")?\s*"
+            r"(?:(?P<scale>" + _alt(_SCALE) + r")" + e + r")?(?=(?P<unit>" + _FOLLOW + r")?)")
+    return _SPOKEN_RE
+
+
+def spoken_numbers(text: str) -> str:
+    """Spoken amounts as digits, only before a hundred / thousand or a unit: 'dedh sau quintal' -> '150 quintal'."""
+    def sub(m):
+        pre, num, scale, unit = m.group("pre"), m.group("num"), m.group("scale"), m.group("unit")
+        if not (num or pre) or not (scale or unit):
+            return m.group(0)
+        if num and not num[0].isdigit() and not scale and not pre:
+            v = NUMBER_WORDS[num]            # "dhai quintal": plain number word before a unit
+        else:
+            base = float(num) if num and num[0].isdigit() else NUMBER_WORDS.get(num, None) if num else None
+            if pre:
+                if base is None and _PREFIX[pre] < 0.5:
+                    v = 1 + _PREFIX[pre]     # "sava sau" = 1.25 x 100, "paune sau" = 0.75 x 100
+                elif base is None:
+                    return m.group(0)        # "saadhe sau" is not a number
+                else:
+                    v = base + _PREFIX[pre]
+            else:
+                v = base if base is not None else 1
+        v *= _SCALE.get(scale, 1) if scale else 1
+        txt = f"{v:g}"
+        return txt + (" " if m.group(0).endswith(" ") or (unit and not unit.startswith(" ")) else "")
+    return _spoken_re().sub(sub, text)
+
+
+def parse_count(text: str):
+    """'20 man' / '100 bori' / 'bees boriyan' -> {"count": 20, "unit": "man" | "bori", "kg": size if said}, else None."""
+    low = spoken_numbers(normalize_text(text))
+    m = _COUNT_RE.search(low)
+    if not m:
+        return None
+    n = float(m.group(1))
+    unit = next(k for k, ws in COUNT_UNITS.items() if m.group(2) in ws)
+    kg = None
+    for k in _KG_RE.finditer(low):  # "100 bori, 50 kilo wali" / "1 man = 40 kg": the size, not the quantity
+        v = float(k.group(1))
+        if 0 < v <= MAX_UNIT_KG:
+            kg = v
+            break
+    if n == 1 and kg:
+        later = _COUNT_RE.search(low, m.end())
+        if later:                            # "1 man = 40 kg, 20 man hai"
+            n = float(later.group(1))
+    return {"count": n, "unit": unit, "kg": kg} if 0 < n <= MAX_QTY * 10 else None
+
+
+def unit_size_answer(text: str):
+    """Answer to "1 man = kitne kilo?": '⚖️ 40 kg', '40', 'chalis kilo' -> 40.0 (1..200 kg), else None."""
+    low = spoken_numbers(normalize_text(text))
+    m = _KG_RE.search(low)
+    if m:
+        v = float(m.group(1))
+        return v if 0 < v <= MAX_UNIT_KG else None
+    nums = _NUM_RE.findall(low) if "_NUM_RE" in globals() else re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)", low)
+    low2 = low.strip(" ?.!,")
+    if low2 in NUMBER_WORDS:
+        return float(NUMBER_WORDS[low2])
+    if len(nums) == 1 and len(low) <= 20:
+        v = float(nums[0])
+        return v if 0 < v <= MAX_UNIT_KG else None
+    return None
 _WORD_QTY_RE = re.compile(
     r"(?<![\w])(" + "|".join(sorted((re.escape(w) for w in NUMBER_WORDS), key=len, reverse=True)) + r")\s+" + _UNIT)
 _BARE_NUM_RE = re.compile(r"^\D{0,12}?(\d+(?:\.\d+)?)\D{0,20}$")
@@ -81,8 +182,11 @@ def _to_qtl(n: float, unit: str):
 
 
 def parse_quantity(text: str):
-    """Quantity in quintal from digits or number words with a unit ('das quintal', 'दो टन', '500 ਕਿੱਲੋ'), else None."""
-    low = normalize_text(text)
+    """Quantity in quintal from digits or number words with a unit ('das quintal', 'दो टन', '500 ਕਿੱਲੋ',
+    'dedh sau quintal'), else None. Counted units (man / bori) are not quantities until their size is known."""
+    low = spoken_numbers(normalize_text(text))
+    if _COUNT_RE.search(low):
+        return None
     m = _QTY_RE.search(low)
     if m:
         return _to_qtl(float(m.group(1)), m.group(2))
@@ -93,8 +197,10 @@ def parse_quantity(text: str):
 
 
 def bare_number(text: str):
-    """'25', '25 hi', 'das' -> 25 / 10 (an answer to "how much?"), else None."""
+    """'25', '25 hi', 'das', 'dedh sau' -> 25 / 10 / 150 (an answer to "how much?"), else None."""
     low = normalize_text(text).strip(" ?.!,")
+    if any(w in low.split() for w in _SCALE):
+        low = spoken_numbers(low + " quintal").replace(" quintal", "").strip()
     if low in NUMBER_WORDS:
         return float(NUMBER_WORDS[low])
     m = _BARE_NUM_RE.match(low)
@@ -285,6 +391,7 @@ def extract(message: str) -> dict:
         "target": next((m for m in mandis if m in SUPPORTED_SELL_MANDIS), None),
         "place": mandis[0] if mandis else None,
         "quantity_qtl": parse_quantity(message),
+        "count": parse_count(message),
         "prices": parse_prices(message),
         "time": time,
     }
@@ -317,12 +424,22 @@ def classify(message: str, e: dict | None = None):
     if lang_switch(message):
         return "smalltalk", "lang_switch"
     import farmer_care
+    import help_desk
     import offer_check
+    import truck_share
+    paper = help_desk.asks_paperwork(message)
+    if paper:
+        return "paperwork", paper   # payment / J-form / eNAM: honest line + who to ask, never a made-up rule
     if offer_check.asks_offer(message):
         # "vyapari 1800 de raha hai", "ਆੜ੍ਹਤੀ 1500 ਦੇ ਰਿਹਾ": an offer, not an arhtiya-commission question
         return "offer_check", None
     if farmer_care.asks_distress(message):
         return "distress", None   # one calm line + practical options + Kisan Call Centre (farmer_answers.distress)
+    trust = help_desk.asks_trust(message)
+    if trust:
+        return "trust", trust     # where prices come from / how right the estimates are / 7-day limit / not guaranteed
+    if truck_share.asks_share(message):
+        return "truck_share", None  # combine the loads: vehicle tier for the total, freight per farmer alone vs shared
     for sub, words in OUT_OF_SCOPE:
         if _any(low, words):
             if sub == "weather" and e["crop"] and (sells or _any(low, WAIT_WORDS)):
@@ -422,14 +539,29 @@ def _empty() -> dict:
     return {"intent": None, "sub": None, "crop": None, "quantity_qtl": None, "origin": None, "target": None,
             "place": None, "time": None, "mandis": [], "prices": [], "followup": False, "src": {},
             "lang_switch": None, "matched": False, "ask": None, "asked_origin": False, "new_info": False,
-            "amount": None, "crop_qty": [], "month": None}
+            "amount": None, "crop_qty": [], "month": None, "count": None, "unit": None, "unit_kg": None,
+            "unit_conv": False, "shares": [], "farmers": None, "split": None}
 
 
 def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     """Frame for one message, given the frame of the conversation so far."""
     e = extract(message)
+    if (pending_ask == "unit_size" or prev.get("ask") == "unit_size") and prev.get("count"):
+        kg = unit_size_answer(message)      # "⚖️ 40 kg" answers "1 man = kitne kilo?"; it is not 0.4 quintal
+        if kg:
+            e["count"] = {"count": prev["count"], "unit": prev["unit"], "kg": kg}
+            e["quantity_qtl"] = None
     intent, sub = classify(message, e)
     f = _empty()
+    cnt = e.get("count")
+    if cnt:
+        f["count"], f["unit"] = cnt["count"], cnt["unit"]
+        f["unit_kg"] = cnt["kg"] or (prev.get("unit_kg") if prev.get("unit") == cnt["unit"] else None)
+        if f["unit_kg"]:
+            e["quantity_qtl"] = round(cnt["count"] * f["unit_kg"] / 100, 2)
+            f["unit_conv"] = True
+        if intent is None and e["crop"]:
+            intent = "where_to_sell"          # "20 man aloo" = I have this much to sell
     f["mandis"], f["prices"] = e["mandis"], e["prices"]
     f["matched"] = intent is not None
     if intent == "storage" and prev.get("intent") == "season" and prev.get("sub") == "hold" and prev.get("month") \
@@ -517,6 +649,12 @@ def _step(prev: dict, message: str, pending_ask: str | None = None) -> dict:
     if intent == "price_today" and e["target"] and not e["place"]:
         f["place"] = e["target"]
     f["src"] = src
+    if not cnt and f["quantity_qtl"] and src.get("quantity_qtl") == "context" and prev.get("count"):
+        for k in ("count", "unit", "unit_kg"):   # a carried quantity keeps its "20 man x 40 kg" origin
+            f[k] = prev.get(k)
+        f["unit_conv"] = bool(prev.get("ask") and prev.get("unit_kg"))   # the answer right after the questions
+    elif not cnt and not f["quantity_qtl"] and prev.get("count") and not prev.get("unit_kg") and keep:
+        f["count"], f["unit"] = prev["count"], prev["unit"]   # still waiting for the size
     _details(f, prev, message, intent)
     f["new_info"] = any(v == "message" for v in src.values()) or bool(f["matched"])
     f["asked_origin"] = bool(prev.get("asked_origin") or prev.get("ask") == "origin")
@@ -544,9 +682,27 @@ def _details(f: dict, prev: dict, message: str, intent: str):
     if intent == "multi_crop":
         cq = multi_crop.crop_quantities(message)
         f["crop_qty"] = cq if len(cq) >= 2 else (prev.get("crop_qty") or [] if same else cq)
+    if intent == "truck_share":
+        import truck_share
+        sh = truck_share.parse_shares(message)
+        if not sh["shares"] and f["quantity_qtl"] and src_qty_from_message(f):
+            sh = truck_share.parse_shares(f"{f['quantity_qtl']:g} quintal")
+        if not sh["shares"] and same and prev.get("shares"):
+            sh = {"shares": prev["shares"], "farmers": prev.get("farmers"), "split": prev.get("split")}
+        k = truck_share.farmers_in(message) or (prev.get("farmers") if same else None)
+        if sh["shares"] and sh["split"] != "given" and k and k != len(sh["shares"]):
+            total = sum(sh["shares"])          # "3 kisan" said in another turn than the quintals
+            sh = {"shares": [round(total / k, 2)] * k, "farmers": k, "split": "equal"}
+        f["shares"], f["farmers"], f["split"] = sh["shares"], sh["farmers"] or k, sh.get("split")
+        if f["shares"]:
+            f["quantity_qtl"] = round(sum(f["shares"]), 2)
     if intent == "season":
         held = f.get("sub") == "hold" and prev.get("intent") == "season" and prev.get("sub") == "hold"
         f["month"] = seasonality.month_in(message) or (prev.get("month") if same or held else None)
+
+
+def src_qty_from_message(f: dict) -> bool:
+    return (f.get("src") or {}).get("quantity_qtl") == "message"
 
 
 def _origin_need(f: dict):
@@ -559,6 +715,8 @@ def _origin_need(f: dict):
 def _needs(f: dict):
     """The ONE missing detail this intent truly needs, or None."""
     intent, sub = f.get("intent"), f.get("sub")
+    if f.get("count") and not f.get("unit_kg") and intent in CONTENT:
+        return "unit_size"   # "20 man" / "100 bori": the size differs by place, so ask before any price
     if intent in ("where_to_sell", "sell_or_wait"):
         return "crop" if not f.get("crop") else _origin_need(f)
     if intent == "earnings":
@@ -573,6 +731,10 @@ def _needs(f: dict):
         return "crop" if not f.get("crop") else None
     if intent == "money_target":
         return "crop" if not f.get("crop") else _origin_need(f)
+    if intent == "truck_share":   # the loads, then the crop (for the best market), then the mandi once
+        if not f.get("shares"):
+            return "quantity"
+        return "crop" if not f.get("crop") and not f.get("target") else _origin_need(f)
     if intent == "multi_crop":
         return None   # answered at once for every crop (Amritsar assumed and said if no mandi is known)
     if intent == "season":
@@ -598,7 +760,8 @@ def understand(message: str, history: list | None = None, lang: str = "en", pend
         # the browser's open question survives even when the history was trimmed
         prev = {**_empty(), "intent": pend["intent"], "sub": pend.get("sub"), "crop": pend["crop"],
                 "quantity_qtl": pend["quantity_qtl"], "origin": pend["origin_mandi"], "target": pend.get("target"),
-                "ask": pend["ask"], "prices": parse_prices(pend["text"]) if pend["intent"] in ("earnings", "offer_check") else []}
+                "ask": pend["ask"], "prices": parse_prices(pend["text"]) if pend["intent"] in ("earnings", "offer_check") else [],
+                "count": pend["count"] if pend["unit"] else None, "unit": pend["unit"]}
         _details(prev, {}, pend["text"], pend["intent"])
     f = _step(prev, message, pend["ask"] if pend else None)
     f["previous"] = prev
@@ -627,7 +790,19 @@ def clean_pending(pending) -> dict | None:
     sub = pending.get("sub") if isinstance(pending.get("sub"), str) and len(pending["sub"]) < 20 else None
     return {"intent": intent, "sub": sub, "text": str(pending.get("text") or "")[:500],
             "crop": crop if crop in SUPPORTED_CROPS else None, "quantity_qtl": qty, "origin_mandi": origin,
-            "target": target, "ask": pending.get("ask") if pending.get("ask") in ("crop", "quantity", "origin") else None}
+            "target": target, "ask": pending.get("ask") if pending.get("ask") in ASKS else None,
+            "count": _num(pending.get("count"), MAX_QTY * 10), "unit": pending.get("unit") if pending.get("unit") in COUNT_UNITS else None}
+
+
+ASKS = ("crop", "quantity", "origin", "unit_size")
+
+
+def _num(v, top):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if 0 < v <= top else None
 
 
 # Old offline_bot intent names, for the cards / chips / LLM hints that still use them.
@@ -635,4 +810,5 @@ LEGACY = {"price_today": "live_price", "mandi_overview": "mandi_overview", "comp
           "trend": "forecast", "where_to_sell": "where_to_sell", "earnings": "profit", "sell_or_wait": "best_time",
           "cost": "cost", "storage": "best_time", "msp": "msp", "mandi_info": "nearby", "smalltalk": "general",
           "out_of_scope": "general", "unclear": "general", "offer_check": "where_to_sell", "distress": "general",
-          "multi_crop": "where_to_sell", "season": "best_time", "money_target": "where_to_sell"}
+          "multi_crop": "where_to_sell", "season": "best_time", "money_target": "where_to_sell", "truck_share": "cost",
+          "paperwork": "general", "trust": "model_info"}

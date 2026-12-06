@@ -48,7 +48,7 @@ def _crop_spans(low: str) -> list:
 def crop_quantities(message: str) -> list:
     import intent_router as ir
     from chat_scope import find_crops, find_mandis, normalize_text
-    low = normalize_text(message)
+    low = ir.spoken_numbers(normalize_text(message))
     spans = _crop_spans(low)
     order = []
     for _, _, c in spans:

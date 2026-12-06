@@ -53,6 +53,9 @@ ROUTES = [
     ("mere paas aloo bhi hai pyaaz bhi, pehle kaunsa bechun", "multi_crop", "Potato"),
     ("kis mahine pyaaz sabse mehenga hota hai", "season", "Onion"),
     ("mujhe 2 lakh chahiye, kitna aloo bechna padega", "money_target", "Potato"),
+    ("ਅਸੀਂ 3 ਕਿਸਾਨ ਮਿਲ ਕੇ 60 ਕੁਇੰਟਲ ਆਲੂ ਲੈ ਜਾਈਏ ਤਾਂ?", "truck_share", "Potato"),
+    ("paisa kab milega mandi mein bechne ke baad", "paperwork", None),
+    ("ye rate kahan se aaye", "trust", None),
 ]
 
 
