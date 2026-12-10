@@ -1054,13 +1054,25 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     """
     out = _run_chat_once(message, history, client_ip, lang, form, pending)
     ctx = out.pop("_ctx", None)
-    if not ctx:
-        return out
+    if ctx:
+        try:
+            out = _repeat_guard(out, ctx)
+        except Exception as e:  # the guard is a safety net: never lose the answer over it
+            logging.warning(f"repeat guard skipped: {e}")
+    return _with_speech(out)
+
+
+def _with_speech(out: dict) -> dict:
+    """Add "speech": the reply as plain spoken prose (speech_text.py), so read-aloud of a
+    rule-based answer sounds like a Gemini one. Same numbers; the browser falls back to the
+    reply text if this key is missing."""
     try:
-        return _repeat_guard(out, ctx)
-    except Exception as e:  # the guard is a safety net: never lose the answer over it
-        logging.warning(f"repeat guard skipped: {e}")
-        return out
+        from speech_text import speakable
+        if isinstance(out, dict) and out.get("reply"):
+            out["speech"] = speakable(out["reply"], out.get("lang"))
+    except Exception as e:
+        logging.warning(f"speech text skipped: {e}")
+    return out
 
 
 def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
