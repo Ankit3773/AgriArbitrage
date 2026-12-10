@@ -755,7 +755,9 @@ def cost(f, r, message, history):
     L, sub, crop, qty = r.lang, f.get("sub") or "route", f.get("crop"), f.get("quantity_qtl")
     origin = f.get("origin") or DEFAULT_BUY_MANDI
     target = f.get("target") or (f.get("place") if f.get("place") in SUPPORTED_SELL_MANDIS else None)
-    note = _assumed(f, r) if sub in ("freight", "route", "vehicle") else None
+    note = _assumed(f, r) if sub in ("freight", "route", "vehicle", "distance") else None
+    if sub == "distance":
+        return _distance(f, r, origin, note)
     info = r.call("get_cost_info", cost_info.tool_get_cost_info, kind=sub, crop=crop, origin_mandi=origin,
                   target_mandi=target, quantity_qtl=qty)
     rate = dict(rate=f"{info['freight_rs_per_qtl_km']:g}", fee=f"{info['mandi_fee_pct']:g}",
@@ -795,6 +797,32 @@ def cost(f, r, message, history):
         return _transport(f, r, origin, target, qty, note)
     return _compose(t(L, "co_freight_list", origin=r.n(origin), items=route_items(False)),
                     [t(L, "co_rate", **rate)], note)
+
+
+def _distance(f, r, origin, note):
+    """Road km origin -> target (or to every other supported mandi), the same km the sale answers use."""
+    import cost_model
+    L = r.lang
+    target = f.get("target") or f.get("place")
+    if target == origin and f.get("origin") is None:
+        target = None
+    rate = cost_model.FREIGHT_PER_QTL_KM
+    mandis = list(SUPPORTED_SELL_MANDIS) + [m for m in SUPPORTED_BUY_MANDIS if m not in SUPPORTED_SELL_MANDIS]
+    if target in mandis and target != origin:
+        res = r.call("get_distance", cost_model.tool_get_distance, from_mandi=origin, to_mandi=target)
+        if "error" not in res:
+            return _compose(t(L, "co_dist", origin=r.n(origin), mandi=r.n(target), km=res["distance_km"]),
+                            [t(L, "co_dist2", per=_money(res["freight_rs_per_qtl"]), rate=f"{rate:g}")], note)
+    rows = []
+    for m in mandis:
+        if m == origin:
+            continue
+        res = r.call("get_distance", cost_model.tool_get_distance, from_mandi=origin, to_mandi=m)
+        if "error" not in res:
+            rows.append(f"{r.n(m)} {res['distance_km']} {t(L, 'km_u')}")
+    return _compose(t(L, "co_dist_list", origin=r.n(origin), items=", ".join(rows)),
+                    [t(L, "co_rate", rate=f"{rate:g}", fee=f"{cost_model.MANDI_FEE_PCT * 100:g}",
+                       load=f"{cost_model.LOADING_COST_PER_QTL:g}")], note)
 
 
 def _transport(f, r, origin, target, qty, note):

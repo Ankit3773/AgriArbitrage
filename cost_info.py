@@ -22,10 +22,14 @@ SELL_MANDIS = ("Delhi", "Chandigarh", "Jaipur")
 
 
 def _km(origin, target):
-    try:
-        return DISTANCES_KM[origin][target]
-    except KeyError:
+    """Same road km as the sale answers and the dashboard tables (cost_model.km_between)."""
+    if origin not in DISTANCES_KM or target not in DISTANCES_KM:
         return None
+    try:
+        import cost_model
+        return cost_model.km_between(origin, target)
+    except Exception:  # pragma: no cover
+        return DISTANCES_KM[origin][target]
 
 
 def tool_get_cost_info(kind: str = "route", crop: str = None, origin_mandi: str = "Amritsar",

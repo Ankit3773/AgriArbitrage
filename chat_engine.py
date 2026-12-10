@@ -486,6 +486,15 @@ def tool_get_split_sale(crop: str, quantity_qtl: float = None, origin_mandi: str
         return {"error": f"Split sale unavailable: {e}"}
 
 
+def tool_get_distance(from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
+    """Road km between two of our mandis (same km as the dashboard tables) and freight per quintal (cost_model.py)."""
+    try:
+        from cost_model import tool_get_distance as _dist
+        return _dist(from_mandi, to_mandi)
+    except Exception as e:
+        return {"error": f"Distance unavailable: {e}"}
+
+
 def tool_get_transport_quote(quantity_qtl: float = 10, from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
     """Vehicle tier, approximate freight and per-quintal cost with the assumptions (cost_model.py)."""
     try:
@@ -874,6 +883,24 @@ TOOL_DEFS = [
     {
         "type": "function",
         "function": {
+            "name": "get_distance",
+            "description": (
+                "'Kitni door hai' / 'how far' / 'distance': road km between two of our mandis (OSRM route cache, "
+                "else config table; same km as the dashboard) and freight per quintal at the model rate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from_mandi": {"type": "string"},
+                    "to_mandi": {"type": "string"},
+                },
+                "required": ["to_mandi"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_transport_quote",
             "description": (
                 "'Gaadi kitne ki padegi' / 'kaunsi gaadi': vehicle tier for the quantity (mini truck 10, tempo 25, "
@@ -911,6 +938,7 @@ TOOL_FN = {
     "get_sell_or_wait":    tool_get_sell_or_wait,
     "get_split_sale":      tool_get_split_sale,
     "get_transport_quote": tool_get_transport_quote,
+    "get_distance":        tool_get_distance,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────

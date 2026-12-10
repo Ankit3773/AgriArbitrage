@@ -7,7 +7,7 @@ understand(message, history, lang, pending) returns a frame:
 
   intent    one of INTENTS (price_today, mandi_overview, compare, trend, where_to_sell, earnings,
             sell_or_wait, cost, storage, msp, mandi_info, smalltalk, out_of_scope, unclear)
-  sub       finer kind (cost: freight/fee/loading/spoilage/vehicle/route; msp: rate/procurement/where;
+  sub       finer kind (cost: freight/fee/loading/spoilage/vehicle/route/distance; msp: rate/procurement/where;
             mandi_info: nearest/list/timing/phone; smalltalk: greeting/thanks/help/ack/repeat/confused/
             lang_switch; out_of_scope: disease/seed/fertilizer/loan/insurance/weather/politics/joke/scheme;
             sell_or_wait: weather/storage)
@@ -322,6 +322,11 @@ COST_KINDS = [
     ("route", ["kharcha", "kharch", "cost", "expense", "खर्च", "ਖਰਚ", "ਖ਼ਰਚ"]),
 ]
 COSTLY_GUARD = ["costly", "costliest"]
+# "Amritsar se Delhi kitni door hai?", "how far is Jaipur": road distance (cost sub "distance")
+DISTANCE_WORDS = ["distance", "how far", "how many km", "how many kilomet", "kitni door", "kitni dur", "kitna door",
+                  "kitna dur", "kinni door", "kinni dur", "kitne km", "kitne kilomet", "kinne km", "kinne kilomet",
+                  "doori", "कितनी दूर", "कितना दूर", "दूरी", "कितने किलोमीटर", "कितने km", "कितने कि.मी",
+                  "ਕਿੰਨੀ ਦੂਰ", "ਕਿੰਨਾ ਦੂਰ", "ਦੂਰੀ", "ਕਿੰਨੇ ਕਿਲੋਮੀਟਰ", "ਕਿੰਨੇ km"]
 
 STORAGE_WORDS = ["cold storage", "cold store", "storage", "store", "rakh", "hold", "godown", "कोल्ड",
                  "स्टोर", "रख", "गोदाम", "ਕੋਲਡ", "ਸਟੋਰ", "ਰੱਖ", "ਗੁਦਾਮ"]
@@ -440,6 +445,8 @@ def classify(message: str, e: dict | None = None):
         return "trust", trust     # where prices come from / how right the estimates are / 7-day limit / not guaranteed
     if truck_share.asks_share(message):
         return "truck_share", None  # combine the loads: vehicle tier for the total, freight per farmer alone vs shared
+    if _any(low, DISTANCE_WORDS) and not sells and not _any(low, PRICE_WORDS):
+        return "cost", "distance"   # road km between two mandis (config.py / OSRM cache), never a price overview
     for sub, words in OUT_OF_SCOPE:
         if _any(low, words):
             if sub == "weather" and e["crop"] and (sells or _any(low, WAIT_WORDS)):

@@ -78,13 +78,32 @@ def vehicle_plan(qty: float) -> dict:
 
 
 def km_between(a: str, b: str) -> int | None:
+    """Road km between two mandis: config.get_distance_km (OSRM cache, then the static table), so chat answers
+    use the same km as the dashboard tables (results/ CSVs come from the same function)."""
     if a == b:
         return 0
-    try:
-        return int(DISTANCES_KM[a][b])
-    except KeyError:
-        import nearest_mandi
-        return nearest_mandi._config_km(a, b)
+    import nearest_mandi
+    if a in DISTANCES_KM and b in DISTANCES_KM:
+        try:
+            return nearest_mandi._config_km(a, b)
+        except Exception:  # pragma: no cover
+            return int(DISTANCES_KM[a][b])
+    return nearest_mandi._config_km(a, b)
+
+
+def tool_get_distance(from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
+    """Road distance (km) between two supported mandis and the freight per quintal at the model rate."""
+    from chat_scope import canonical_mandi
+    a = canonical_mandi(from_mandi) or None
+    b = canonical_mandi(to_mandi) or None
+    if not a or not b:
+        return {"error": f"Use our mandis. Got from='{from_mandi}', to='{to_mandi}'."}
+    km = km_between(a, b)
+    if km is None:
+        return {"error": f"No distance for {a} to {b}."}
+    return {"from_mandi": a, "to_mandi": b, "distance_km": int(km),
+            "freight_rs_per_qtl": round(km * FREIGHT_PER_QTL_KM, 2), "freight_rate_rs_per_qtl_km": FREIGHT_PER_QTL_KM,
+            "source": "Road distance: OSRM route cache, else config.py table; freight: AgriArbitrage cost model"}
 
 
 def trip_costs(crop: str, price: float, qty: float, km: float, wait_days: int = 0) -> dict:
