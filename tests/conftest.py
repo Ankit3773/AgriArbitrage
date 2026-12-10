@@ -70,6 +70,10 @@ def offline_env(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "1")
     point_results_to(monkeypatch, FIXTURES)
     chat_engine._rate.clear()
+    # Road km: the static config.py table, not the machine's OSRM cache in data/raw (tests must not
+    # depend on local data; the app uses the cache when it exists, same function either way).
+    import config
+    monkeypatch.setattr(config, "DISTANCES_CACHE_FILE", FIXTURES / "no_distance_cache.json")
 
     def no_live(crop, mandi=None):
         return {"crop": crop, "mandi": mandi, "available": False, "api_ok": True, "prices": [],

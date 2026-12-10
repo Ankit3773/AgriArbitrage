@@ -486,6 +486,15 @@ def tool_get_split_sale(crop: str, quantity_qtl: float = None, origin_mandi: str
         return {"error": f"Split sale unavailable: {e}"}
 
 
+def tool_get_distance(from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
+    """Road km between two of our mandis (same km as the dashboard tables) and freight per quintal (cost_model.py)."""
+    try:
+        from cost_model import tool_get_distance as _dist
+        return _dist(from_mandi, to_mandi)
+    except Exception as e:
+        return {"error": f"Distance unavailable: {e}"}
+
+
 def tool_get_transport_quote(quantity_qtl: float = 10, from_mandi: str = "Amritsar", to_mandi: str = "Delhi") -> dict:
     """Vehicle tier, approximate freight and per-quintal cost with the assumptions (cost_model.py)."""
     try:
@@ -874,6 +883,24 @@ TOOL_DEFS = [
     {
         "type": "function",
         "function": {
+            "name": "get_distance",
+            "description": (
+                "'Kitni door hai' / 'how far' / 'distance': road km between two of our mandis (OSRM route cache, "
+                "else config table; same km as the dashboard) and freight per quintal at the model rate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from_mandi": {"type": "string"},
+                    "to_mandi": {"type": "string"},
+                },
+                "required": ["to_mandi"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_transport_quote",
             "description": (
                 "'Gaadi kitne ki padegi' / 'kaunsi gaadi': vehicle tier for the quantity (mini truck 10, tempo 25, "
@@ -911,6 +938,7 @@ TOOL_FN = {
     "get_sell_or_wait":    tool_get_sell_or_wait,
     "get_split_sale":      tool_get_split_sale,
     "get_transport_quote": tool_get_transport_quote,
+    "get_distance":        tool_get_distance,
 }
 
 # ── System prompt ─────────────────────────────────────────────────────────────
@@ -1054,13 +1082,25 @@ def run_chat(message: str, history: list[dict], client_ip: str = "unknown", lang
     """
     out = _run_chat_once(message, history, client_ip, lang, form, pending)
     ctx = out.pop("_ctx", None)
-    if not ctx:
-        return out
+    if ctx:
+        try:
+            out = _repeat_guard(out, ctx)
+        except Exception as e:  # the guard is a safety net: never lose the answer over it
+            logging.warning(f"repeat guard skipped: {e}")
+    return _with_speech(out)
+
+
+def _with_speech(out: dict) -> dict:
+    """Add "speech": the reply as plain spoken prose (speech_text.py), so read-aloud of a
+    rule-based answer sounds like a Gemini one. Same numbers; the browser falls back to the
+    reply text if this key is missing."""
     try:
-        return _repeat_guard(out, ctx)
-    except Exception as e:  # the guard is a safety net: never lose the answer over it
-        logging.warning(f"repeat guard skipped: {e}")
-        return out
+        from speech_text import speakable
+        if isinstance(out, dict) and out.get("reply"):
+            out["speech"] = speakable(out["reply"], out.get("lang"))
+    except Exception as e:
+        logging.warning(f"speech text skipped: {e}")
+    return out
 
 
 def _run_chat_once(message, history, client_ip, lang, form, pending) -> dict:
@@ -1352,7 +1392,7 @@ def _provider_answer(message: str, safe_history: list, lang: str, data_source: s
 
 _GENERAL_INTENTS = ("greeting", "thanks", "help_me", "general")
 
-_SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait")
+_SELL_ASK_INTENTS = ("where_to_sell", "earnings", "sell_or_wait", "money_target", "multi_crop")
 # Selling decisions (where_to_sell / earnings / sell_or_wait) are answered by farmer_answers + sell_advisor in
 # every mode since 2026-12-03: ONE recommendation with the exact amount, the local option and one "why" line
 # must not depend on how an LLM words it. The LLM still has the same tools (rule 17) for free-form questions.
@@ -1403,8 +1443,18 @@ def _ask_slot(frame: dict, message: str, lang: str, data_source: str, ctx: dict)
     ask, intent = frame["ask"], frame["intent"]
     crop = frame.get("crop")
     crop_name = local_name(crop, lang) if crop else ""
+    options = None
     if ask == "crop":
         q = t(lang, "ask_crop" if intent in _SELL_ASK_INTENTS else "ask_crop_any")
+    elif ask == "unit_size":
+        q = t(lang, "ask_unit_" + (frame.get("unit") or "bori"), n=f"{frame.get('count') or 1:g}")
+        options = {"slot": "unit_size", "items": [{"key": kg, "icon": "⚖️", "label": t(lang, "unit_kg_opt", kg=kg)}
+                                                  for kg in (40, 50)],
+                   "other": {"label": t(lang, "unit_other"), "placeholder": t(lang, "unit_other_ph")}}
+    elif ask == "quantity" and intent == "truck_share":
+        q = t(lang, "ask_share_qty")
+        options = {"slot": "quantity", "items": [],
+                   "other": {"label": t(lang, "unit_other"), "placeholder": t(lang, "share_ph")}}
     elif ask == "quantity":
         q = t(lang, "ask_qty", crop=crop_name)
     else:
@@ -1416,9 +1466,11 @@ def _ask_slot(frame: dict, message: str, lang: str, data_source: str, ctx: dict)
     pending = {"intent": intent, "sub": frame.get("sub"), "text": text[:500], "crop": crop,
                "quantity_qtl": frame.get("quantity_qtl"), "origin_mandi": frame.get("origin"),
                "target": frame.get("target"), "ask": ask}
+    if frame.get("count"):
+        pending.update(count=frame["count"], unit=frame.get("unit"))   # "20 man": the size question's context
     logging.info(f"[chat] provider=flow intent={intent} asked for {ask}")
     return {"reply": q, "tools_used": [], "tool_results": [], "provider": "flow", "lang": lang,
-            "data_source": data_source, "card": None, "options": _options(ask, lang), "pending": pending,
+            "data_source": data_source, "card": None, "options": options or _options(ask, lang), "pending": pending,
             "followups": [], "intent": intent, "_ctx": ctx}
 
 

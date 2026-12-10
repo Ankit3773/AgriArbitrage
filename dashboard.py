@@ -893,12 +893,29 @@ def page_html():
     #chat-voice-status.show { display: block; }
     #chat-voice-status.error { color: #e53935; }
     #chat-voice-status.listening { color: #e53935; font-weight: 600; }
+    /* Offline voice (2026-12-10): header indicator + "Download offline voice pack" button */
+    #chat-voice-ind {
+      display: inline-block; font-size: 10.5px; margin-top: 3px; padding: 1px 7px;
+      border-radius: 10px; background: rgba(255,255,255,.16); cursor: default;
+    }
+    #chat-voice-ind:empty { display: none; }
+    #chat-voicepack {
+      display: none; margin: 6px 12px 0; padding: 6px 10px; font-size: 12px; cursor: pointer;
+      background: var(--bg); color: var(--green); border: 1px dashed var(--green2); border-radius: 10px;
+    }
+    #chat-voicepack.show { display: block; }
+    #chat-voicepack:disabled { opacity: .6; cursor: progress; }
     .replay-btn {
       background: none; border: 1px solid var(--border); color: var(--muted);
       border-radius: 12px; padding: 0 8px; font-size: 12px; line-height: 20px;
       cursor: pointer; margin: 0 4px;
     }
     .replay-btn:hover { color: var(--green); border-color: var(--green2); }
+    .share-btn {
+      background: none; border: 1px solid var(--border); border-radius: 12px; padding: 0 8px;
+      font-size: 12px; line-height: 20px; cursor: pointer; margin: 0 4px 0 0;
+    }
+    .share-btn:hover { border-color: #25d366; }
     .replay-btn.speaking { color: white; background: var(--green2); border-color: var(--green2); }
     .no-tts #chat-tts, .no-tts .replay-btn, .no-tts .ac-suno { display: none; }
 
@@ -1151,6 +1168,7 @@ def page_html():
       <div>
         <div class="title" id="chat-title">🤖 AgriBot Assistant</div>
         <div class="subtitle" id="chat-subtitle">Ask about prices, profits & where to sell</div>
+        <div id="chat-voice-ind" role="status" aria-live="polite"></div>
       </div>
       <div class="head-actions">
         <select id="chat-lang" onchange="setChatLang(this.value)" aria-label="Language" title="Language">
@@ -1186,6 +1204,7 @@ def page_html():
     <div id="chat-messages"></div>
     <div id="chat-char-count">0 / 500</div>
     <div id="chat-voice-status" role="status" aria-live="polite"></div>
+    <button id="chat-voicepack" type="button" onclick="installVoicePack()"></button>
 
     <div id="chat-input-row">
       <textarea id="chat-input" rows="1" placeholder="Ask about crops, prices, profits…"
@@ -1197,6 +1216,8 @@ def page_html():
 
   <!-- Chat UI strings in English / Hindi / Punjabi (from lang_data.py) -->
   <script src="/chat_i18n.js"></script>
+  <!-- Mic / read-aloud fallback order (pure functions, tested with node) -->
+  <script src="/voice_order.js"></script>
   <script>
   // ── Language (en / hi / pa) ─────────────────────────────────────────────────
   // English fallback in case /chat_i18n.js could not load: the chat must still work.
@@ -1383,8 +1404,9 @@ def page_html():
 
     if (role === 'assistant') {
       // 🔊 replay: reads this reply again in the language its text is written in.
-      wrap._speakText = text;
-      wrap._speakLang = detectTextLang(text);
+      // Server "speech" = the reply as plain spoken prose (speech_text.py, same numbers).
+      wrap._speakText = (extra && extra.speech) || text;
+      wrap._speakLang = detectTextLang(wrap._speakText);
       const rb = document.createElement('button');
       rb.className = 'replay-btn';
       rb.textContent = '🔊';
@@ -1394,11 +1416,17 @@ def page_html():
         speakText(wrap._speakText, wrap._speakLang, rb);
       };
       wrap.appendChild(rb);
+      // Answers without a card (MSP, offer check, season, ...) get a small WhatsApp button next to 🔊.
+      if (!card && !isWelcome && /\d/.test(text)) {
+        try { wrap.appendChild(shareButton(() => replyShareText(text, null), true)); } catch (e) {}
+      }
     }
 
     if (role === 'assistant' && card) {
       try {
-        wrap.appendChild(renderCard(card));
+        const cardEl = renderCard(card);
+        if (!cardEl.querySelector('.ac-share')) cardEl.appendChild(shareButton(() => replyShareText(text, card)));
+        wrap.appendChild(cardEl);
         wrap.classList.add('has-card');
       } catch (e) { /* a broken card must never hide the text reply */ }
     }
@@ -1485,7 +1513,7 @@ def page_html():
         setChatLang(data.switch_lang);
       }
       spoke = readAloud(appendMsg('assistant', data.reply || L('no_response'), data.tools_used || [], false, data.card,
-                                  {options: data.options, followups: data.followups}));
+                                  {options: data.options, followups: data.followups, speech: data.speech}));
     } catch (err) {
       hideTyping();
       spoke = readAloud(appendMsg('assistant', L('network_error'), []));
@@ -1813,6 +1841,29 @@ def page_html():
     return box;
   }
 
+  // WhatsApp share (restored 2026-12-10): every card type gets the button; the text is built when tapped.
+  function openWhatsApp(text) {
+    const url = 'https://wa.me/?text=' + encodeURIComponent(text);
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) location.href = url;
+  }
+  function shareButton(getText, small) {
+    const sh = el('button', small ? 'share-btn' : 'ac-share', small ? '🟢' : '🟢 ' + CL('share'));
+    sh.type = 'button';
+    sh.title = CL('share'); sh.setAttribute('aria-label', CL('share'));
+    sh.onclick = () => { try { openWhatsApp(getText()); } catch (e) {} };
+    return sh;
+  }
+  // Share text for cards without their own builder (sale, nearby, compare, trend, overview) and for
+  // card-less answers: the reply exactly as shown (same numbers), WhatsApp bold, plus the date.
+  function replyShareText(text, card) {
+    const name = card ? (card.crop_label ? (CROP_ICON[card.crop] || '') + ' ' + card.crop_label : (card.title || '')) : '';
+    const head = name ? fill(CL('share_head'), {crop: String(name).trim()}) : '🌾 AgriBot';
+    const body = String(text || '').replace(/\*\*(.*?)\*\*/g, '*$1*').trim();
+    const date = (card && card.as_of) || new Date().toISOString().slice(0, 10);
+    return [head, body, fill(CL('share_date'), {date: date})].join('\n');
+  }
+
   function renderCard(card) {
     if (card && card.type === 'sale') return renderSaleCard(card);
     if (card && card.type === 'nearby') return renderNearbyCard(card);
@@ -2046,14 +2097,7 @@ def page_html():
     }
 
     // WhatsApp share: localized summary with crop, quantity, best market, net amount, data source, date
-    const sh = el('button', 'ac-share', '🟢 ' + CL('share'));
-    sh.type = 'button';
-    sh.onclick = () => {
-      const url = 'https://wa.me/?text=' + encodeURIComponent(shareText(card));
-      const w = window.open(url, '_blank', 'noopener');
-      if (!w) location.href = url;
-    };
-    box.appendChild(sh);
+    box.appendChild(shareButton(() => shareText(card)));
 
     setQty(card.quantity_qtl);
     return box;
@@ -2247,7 +2291,7 @@ def page_html():
   }
   // Resting state: the one-line "Use Chrome" hint if voice input is unsupported, else nothing.
   function restoreVoiceStatus() {
-    showVoiceStatus(SR ? '' : L('voice_unsupported'), '');
+    showVoiceStatus((SR || REC_OK) ? '' : L('voice_unsupported'), '');
   }
 
   // Which language is a reply written in? (script-based, falls back to English)
@@ -2258,17 +2302,130 @@ def page_html():
     return 'en';
   }
 
-  // ── Mic input (SpeechRecognition) ──────────────────────────────────────────
+  // ── Mic input ───────────────────────────────────────────────────────────────
+  // Order (voice_order.js): on-device Web Speech -> Google Web Speech (online only)
+  // -> local POST /api/stt (Vosk, works with no internet) -> "please type".
+  // Each path is feature-detected: older Chrome has no SpeechRecognition.available().
+  const AV = window.AgriVoice || null;
+  const SR_LOCAL_API = !!(SR && typeof SR.available === 'function');
+  const SR_INSTALL_API = !!(SR && typeof SR.install === 'function');
+  const AC = window.AudioContext || window.webkitAudioContext || null;
+  const REC_OK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
+                    window.MediaRecorder && AC && typeof fetch === 'function');
   let recog = null, micOn = false, micSent = false, micBase = '';
+  const srLocal = {};          // lang -> {status, tag}: on-device recognition pack state
+  const srLocalDown = {};      // lang -> true once on-device recognition failed this session
+  let srCloudDownUntil = 0;    // after a 'network' error, skip Google's service for a minute
+  let sttLangs = {};           // /api/health voice.stt.langs: lang -> 'ready' | 'unsupported' | ...
+  let voiceHealth = null;
 
-  function setMicUi(on) {
+  function isOnline() { return navigator.onLine !== false; }
+
+  function micCaps(lang) {
+    const lp = srLocal[lang] || {};
+    return {
+      srLocal: SR_LOCAL_API ? (lp.status || null) : null,
+      srLocalDown: !!srLocalDown[lang],
+      srCloud: !!SR,
+      srCloudDown: Date.now() < srCloudDownUntil,
+      online: isOnline(),
+      stt: sttLangs[lang] || null,
+      recorder: REC_OK,
+      canInstall: SR_INSTALL_API,
+      voices: (ttsVoices || []).map(v => ({lang: v.lang, localService: v.localService})),
+      serverTts: serverTtsOk(),
+      lang: lang
+    };
+  }
+
+  function micPath(lang) {
+    if (!AV) return SR ? 'sr-cloud' : 'type';      // voice_order.js failed to load: old behaviour
+    return AV.pickMicPath(micCaps(lang));
+  }
+
+  // Ask Chrome whether an on-device pack exists for this language (first tag that is not
+  // 'unavailable' wins, e.g. en-IN then en-US). Never throws.
+  async function checkSrLocal(lang) {
+    if (!SR_LOCAL_API || !AV) return;
+    let best = {status: 'unavailable', tag: null};
+    for (const tag of AV.srCandidates(lang)) {
+      let st = 'unavailable';
+      try { st = await SR.available({langs: [tag], processLocally: true}); } catch (e) { st = 'unavailable'; }
+      if (st === 'available') { best = {status: st, tag: tag}; break; }
+      if (best.status === 'unavailable' && st !== 'unavailable') best = {status: st, tag: tag};
+    }
+    srLocal[lang] = best;
+  }
+
+  async function fetchVoiceHealth() {
+    const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, 5000);
+    try {
+      const r = await fetch('/api/health', {signal: ctl ? ctl.signal : undefined});
+      const info = await r.json();
+      voiceHealth = info.voice || null;
+      sttLangs = (voiceHealth && voiceHealth.stt && voiceHealth.stt.langs) || {};
+    } catch (e) { /* server busy: keep what we had */ }
+    clearTimeout(t);
+  }
+
+  let voiceCapsGen = 0;
+  async function refreshVoiceCaps(skipHealth) {
+    const gen = ++voiceCapsGen, lang = chatLang;
+    await Promise.all([skipHealth ? null : fetchVoiceHealth(), checkSrLocal(lang)]);
+    if (gen === voiceCapsGen) updateVoiceUi();
+  }
+
+  // Header indicator, mic button visibility and the voice-pack button for the current language.
+  function updateVoiceUi() {
+    const lang = chatLang, caps = micCaps(lang);
+    const mic = document.getElementById('chat-mic');
+    mic.style.display = (SR || REC_OK) ? '' : 'none';
+    document.getElementById('chat-hf').style.display = (SR || REC_OK) ? '' : 'none';
+    const ind = document.getElementById('chat-voice-ind');
+    if (AV) {
+      const state = AV.voiceIndicator(caps);
+      ind.textContent = L(state === 'online' ? 'voice_ind_online' : state === 'offline-ready' ? 'voice_ind_offline' : 'voice_ind_none');
+      ind.dataset.state = state;
+      const offMic = AV.pickMicPath(Object.assign({}, caps, {online: false})) !== 'type';
+      const offTts = AV.pickTtsPath({online: false, voices: caps.voices, lang: lang}).path !== 'none';
+      ind.title = fill(L('voice_ind_title'), {mic: offMic ? '✓ offline' : '✗ offline', tts: offTts ? '✓ offline' : '✗ offline'});
+    }
+    const vp = document.getElementById('chat-voicepack');
+    const offer = !!(AV && AV.offerVoicePack(caps));
+    vp.classList.toggle('show', offer);
+    if (!vp.disabled) vp.textContent = L('voicepack_btn');
+  }
+
+  // "Download offline voice pack": SpeechRecognition.install() must run inside the tap.
+  function installVoicePack() {
+    const lang = chatLang, lp = srLocal[lang] || {};
+    const vp = document.getElementById('chat-voicepack');
+    if (!SR_INSTALL_API || !lp.tag) return;
+    let pr;
+    try { pr = SR.install({langs: [lp.tag], processLocally: true}); }
+    catch (e) { showVoiceStatus(L('voicepack_failed'), 'error', 8000); return; }
+    vp.disabled = true; vp.textContent = L('voicepack_busy');
+    Promise.resolve(pr).then(ok => {
+      vp.disabled = false;
+      if (ok) { srLocalDown[lang] = false; showVoiceStatus(L('voicepack_done'), '', 8000); }
+      else showVoiceStatus(L('voicepack_failed'), 'error', 8000);
+      refreshVoiceCaps(true);
+    }, () => {
+      vp.disabled = false;
+      showVoiceStatus(L('voicepack_failed'), 'error', 8000);
+      refreshVoiceCaps(true);
+    });
+  }
+
+  function setMicUi(on, offline) {
     const b = document.getElementById('chat-mic');
     b.classList.toggle('listening', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.title = L(on ? 'mic_stop_title' : 'mic_title');
     b.setAttribute('aria-label', b.title);
     document.getElementById('chat-input').placeholder = on ? L('listening_placeholder') : L('placeholder');
-    if (on) showVoiceStatus(L('listening'), 'listening');
+    if (on) showVoiceStatus(L(offline ? 'stt_listening' : 'listening'), 'listening');
   }
 
   function endMic(r, keepStatus) {
@@ -2280,22 +2437,53 @@ def page_html():
 
   function toggleMic() { if (micOn) stopMic(false); else startMic(); }
 
+  // A heard question: put it in the box and send it (same for every mic path).
+  function micHeard(text) {
+    const input = document.getElementById('chat-input');
+    input.value = (micBase + text).slice(0, 500);
+    updateCharCount();
+    micSent = true;
+    hfMisses = 0;
+    sendChat();
+  }
+
+  function micFailed(key, kind) {
+    showVoiceStatus(L(key), kind || 'error', 8000);
+    if (handsFree) setHandsFree(false);
+  }
+
   function startMic() {
-    if (!SR || micOn || chatBusy) return;
+    if (micOn || chatBusy) return;
     stopSpeaking();                    // never listen while the bot is talking
-    let r;
-    try { r = new SR(); } catch (e) { showVoiceStatus(L('err_voice_generic'), 'error', 8000); return; }
-    r.lang = VOICE_LANG[chatLang] || 'en-IN';
-    r.interimResults = true;
-    r.continuous = false;
-    r.maxAlternatives = 1;
     const input = document.getElementById('chat-input');
     micBase = input.value.trim();
     if (micBase) micBase += ' ';
     micSent = false;
+    const path = micPath(chatLang);
+    if (path === 'sr-local') return startSr(true);
+    if (path === 'sr-cloud') return startSr(false);
+    if (path === 'stt') return startStt();
+    const why = AV ? AV.typeReason(micCaps(chatLang)) : 'browser';
+    micFailed(why === 'lang' ? 'stt_lang_unsupported' : why === 'setup' ? 'stt_setup_needed' : 'voice_type_instead');
+  }
+
+  function startSr(local) {
+    let r;
+    try { r = new SR(); } catch (e) { showVoiceStatus(L('err_voice_generic'), 'error', 8000); return; }
+    const lang = chatLang, lp = srLocal[lang] || {};
+    r.lang = (local && lp.tag) || VOICE_LANG[lang] || 'en-IN';
+    if (local) {
+      try { r.processLocally = true; } catch (e) { /* attribute missing: treated as cloud */ }
+    }
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    const input = document.getElementById('chat-input');
+    let gotResult = false;
 
     r.onresult = (ev) => {
       if (recog !== r) return;
+      gotResult = true;
       let fin = '', interim = '';
       for (let i = 0; i < ev.results.length; i++) {
         const t = ev.results[i][0] ? ev.results[i][0].transcript : '';
@@ -2304,19 +2492,28 @@ def page_html():
       input.value = (micBase + fin + interim).slice(0, 500);   // live interim transcript
       updateCharCount();
       if (fin.trim() && !micSent) {    // final result: auto-send once
-        micSent = true;
-        hfMisses = 0;
         endMic(r);
-        sendChat();
+        micHeard(fin);
       }
     };
     r.onerror = (ev) => {
       if (recog !== r) return;
+      if (ev.error === 'aborted') { endMic(r); return; }
+      // On-device pack missing / not allowed, or Google's service unreachable: remember it and
+      // go straight to the next path in the order (no second tap needed).
+      const localFail = local && ['service-not-allowed', 'language-not-supported', 'network'].indexOf(ev.error) >= 0;
+      const cloudFail = !local && (ev.error === 'network' || ev.error === 'service-not-allowed' && !isOnline());
+      if ((localFail || cloudFail) && !gotResult) {
+        if (localFail) srLocalDown[lang] = true; else srCloudDownUntil = Date.now() + 60000;
+        endMic(r, true);
+        updateVoiceUi();
+        const next = micPath(lang);
+        if (next !== 'type') { setTimeout(startMic, 50); return; }
+      }
       const map = {
         'not-allowed': 'err_mic_denied', 'service-not-allowed': 'err_mic_denied',
         'audio-capture': 'err_no_mic', 'no-speech': 'err_no_speech', 'network': 'err_voice_network'
       };
-      if (ev.error === 'aborted') { endMic(r); return; }
       showVoiceStatus(L(map[ev.error] || 'err_voice_generic'), 'error', 8000);
       endMic(r, true);
       if (handsFree) {
@@ -2328,13 +2525,129 @@ def page_html():
     r.onend = () => endMic(r);
 
     recog = r; micOn = true;
-    setMicUi(true);
+    setMicUi(true, local);
     try { r.start(); }
     catch (e) { endMic(r, true); showVoiceStatus(L('err_voice_generic'), 'error', 8000); }
   }
 
+  // ── Local speech-to-text: record with MediaRecorder, send 16 kHz WAV to /api/stt ──
+  // Stops by itself after ~1.5 s of silence once speech was heard (or 12 s max).
+  function startStt() {
+    const lang = chatLang;
+    const sess = {stopped: false, aborted: false, stream: null, rec: null, ctx: null, timer: null};
+    sess.stop = () => { if (sess.rec && sess.rec.state === 'recording') { try { sess.rec.stop(); } catch (e) { /* ignore */ } } };
+    sess.abort = () => { sess.aborted = true; sess.stop(); cleanup(); };
+    function cleanup() {
+      clearInterval(sess.timer);
+      if (sess.stream) sess.stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { /* ignore */ } });
+      if (sess.ctx) { try { sess.ctx.close(); } catch (e) { /* ignore */ } }
+      sess.stream = null; sess.ctx = null;
+    }
+    recog = sess; micOn = true;
+    setMicUi(true, true);
+    navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}})
+      .then(stream => {
+        if (recog !== sess || sess.aborted) { stream.getTracks().forEach(t => t.stop()); return; }
+        sess.stream = stream;
+        const chunks = [];
+        const rec = new MediaRecorder(stream);
+        sess.rec = rec;
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = () => {
+          cleanup();
+          if (sess.aborted || recog !== sess) return;
+          if (!sess.heard) { endMic(sess, true); showVoiceStatus(L('err_no_speech'), 'error', 8000); hfNoSpeech(); return; }
+          endMic(sess, true);
+          showVoiceStatus(L('stt_working'), 'listening');
+          sendStt(new Blob(chunks, {type: rec.mimeType || 'audio/webm'}), lang);
+        };
+        // Simple silence detection on the live level.
+        try {
+          sess.ctx = new AC();
+          const src = sess.ctx.createMediaStreamSource(stream), an = sess.ctx.createAnalyser();
+          an.fftSize = 1024; src.connect(an);
+          const buf = new Float32Array(an.fftSize), t0 = Date.now();
+          let lastLoud = 0;
+          sess.timer = setInterval(() => {
+            an.getFloatTimeDomainData(buf);
+            let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+            const rms = Math.sqrt(sum / buf.length), now = Date.now();
+            if (rms > 0.02) { sess.heard = true; lastLoud = now; }
+            if ((sess.heard && now - lastLoud > 1500) || (!sess.heard && now - t0 > 6000) || now - t0 > 12000) sess.stop();
+          }, 100);
+        } catch (e) { sess.heard = true; setTimeout(sess.stop, 6000); }
+        rec.start();
+      })
+      .catch(err => {
+        if (recog !== sess) return;
+        cleanup();
+        endMic(sess, true);
+        const n = err && err.name;
+        micFailed(n === 'NotAllowedError' || n === 'SecurityError' ? 'err_mic_denied'
+                  : n === 'NotFoundError' ? 'err_no_mic' : 'err_voice_generic');
+      });
+  }
+
+  function hfNoSpeech() {
+    if (!handsFree) return;
+    if (++hfMisses < 2) hfListenSoon(800); else setHandsFree(false);
+  }
+
+  // Recorded blob -> 16 kHz mono 16-bit WAV (the format Vosk wants; no ffmpeg on the server).
+  async function toWav16k(blob) {
+    const raw = await blob.arrayBuffer();
+    const ctx = new AC();
+    let audio;
+    try { audio = await ctx.decodeAudioData(raw); } finally { try { ctx.close(); } catch (e) { /* ignore */ } }
+    const rate = 16000, len = Math.max(1, Math.ceil(audio.duration * rate));
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const off = new OAC(1, len, rate);
+    const src = off.createBufferSource();
+    src.buffer = audio; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) {
+      const v = Math.max(-1, Math.min(1, pcm[i]));
+      dv.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+    }
+    return new Blob([buf], {type: 'audio/wav'});
+  }
+
+  async function sendStt(blob, lang) {
+    const mic = document.getElementById('chat-mic');
+    mic.disabled = true;
+    let key = 'stt_failed';
+    try {
+      const wav = await toWav16k(blob);
+      const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      const t = setTimeout(() => { if (ctl) ctl.abort(); }, 20000);
+      const r = await fetch('/api/stt?lang=' + encodeURIComponent(lang), {
+        method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: wav, signal: ctl ? ctl.signal : undefined
+      });
+      clearTimeout(t);
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data.text) {
+        mic.disabled = false;
+        restoreVoiceStatus();
+        if (lang === chatLang) micHeard(data.text);
+        return;
+      }
+      if (r.ok) key = 'err_no_speech';
+      else if (data.error === 'unsupported') key = 'stt_lang_unsupported';
+      else if (['not_installed', 'no_model', 'disabled'].indexOf(data.error) >= 0) { key = 'stt_setup_needed'; sttLangs[lang] = data.error; updateVoiceUi(); }
+    } catch (e) { key = 'stt_failed'; }
+    mic.disabled = false;
+    showVoiceStatus(L(key), 'error', 8000);
+    if (key === 'err_no_speech') hfNoSpeech(); else if (handsFree) setHandsFree(false);
+  }
+
   // abort=true drops what was heard (panel closed, language changed, typed send);
-  // abort=false (tap mic again) lets Chrome deliver the final result, which auto-sends.
+  // abort=false (tap mic again) lets the recognizer deliver the final result, which auto-sends.
   function stopMic(abort) {
     const r = recog;
     if (!r) return;
@@ -2347,6 +2660,7 @@ def page_html():
   try { if (localStorage.getItem(TTS_KEY) === '0') ttsOn = false; } catch (e) { /* keep default */ }
   let ttsVoices = [];
   let paNoteShown = false;
+  const noVoiceNoteShown = {};
   let speakGen = 0, speakQueue = [], currentUtt = null, speakingBtn = null;
 
   function loadVoices() {
@@ -2354,11 +2668,13 @@ def page_html():
   }
 
   // Best voice for a BCP-47 code: language match first, then Google / enhanced / online voices.
-  function findVoice(code) {
+  // localOnly: only voices installed on this device (localService === true), which work offline.
+  function findVoice(code, localOnly) {
     if (!ttsVoices.length) loadVoices();
     const want = code.toLowerCase(), base = want.split('-')[0];
     let best = null, bestScore = 0;
     ttsVoices.forEach(v => {
+      if (localOnly && v.localService !== true) return;
       const l = String(v.lang || '').replace('_', '-').toLowerCase();
       let sc = (l === want) ? 4 : (l.split('-')[0] === base ? 2 : 0);
       if (!sc) return;
@@ -2374,15 +2690,21 @@ def page_html():
     return best;
   }
 
+  // Browser voice when the server voice is not used (offline, or /api/tts failed):
+  // a voice installed on this device first (works with no internet); for Punjabi with no
+  // local Punjabi voice, a local Hindi voice (Gurmukhi -> Devanagari, one-time note);
+  // a network voice only while online; else none (one-time note, reply stays on screen).
   function voiceFor(lang) {
-    if (lang === 'pa') {
-      const pv = findVoice('pa-IN');
-      if (pv) return {voice: pv, lang: 'pa-IN', translit: false, fallback: false};
-      // No Punjabi voice: read with a Hindi voice (Gurmukhi converted to Devanagari first).
-      return {voice: findVoice('hi-IN'), lang: 'hi-IN', translit: true, fallback: true};
-    }
     const code = VOICE_LANG[lang] || 'en-IN';
-    return {voice: findVoice(code), lang: code, translit: false, fallback: false};
+    const pa = lang === 'pa';
+    let v = findVoice(code, true);
+    if (v) return {voice: v, lang: code, translit: false, fallback: false};
+    if (pa && (v = findVoice('hi-IN', true))) return {voice: v, lang: 'hi-IN', translit: true, fallback: true};
+    if (isOnline()) {
+      if ((v = findVoice(code))) return {voice: v, lang: code, translit: false, fallback: false};
+      if (pa && (v = findVoice('hi-IN'))) return {voice: v, lang: 'hi-IN', translit: true, fallback: true};
+    }
+    return {voice: null, lang: code, translit: false, fallback: false, none: true};
   }
 
   // Gurmukhi -> Devanagari (parallel Unicode blocks, U+0A00 -> U+0900), so a Hindi voice
@@ -2443,8 +2765,10 @@ def page_html():
 
   // Sentence-sized chunks (Chrome cuts off long utterances). A full stop only ends a
   // sentence when followed by a space/end, so 1,23,456.50 is never split.
-  function splitChunks(t) {
-    const MAX = 160, out = [];
+  // The server voice takes whole sentences (up to ~400 chars), so it never restarts mid-sentence;
+  // the browser voice needs <= 160 (Chrome cuts off long utterances).
+  function splitChunks(t, maxLen) {
+    const MAX = maxLen || 160, out = [];
     const push = (seg) => {
       seg = seg.trim();
       if (!seg || !(WORDY_RE ? WORDY_RE.test(seg) : /\w/.test(seg) || /[^\x00-\x7F]/.test(seg))) return;
@@ -2508,7 +2832,7 @@ def page_html():
     if (item.p) return item.p;
     const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
     item.ctl = ctl;
-    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 7000);
+    const timer = setTimeout(() => { if (ctl) ctl.abort(); }, 12000);   // edge-tts can take 5-7 s per sentence
     item.p = fetch('/api/tts', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({text: item.text, lang: lang}), signal: ctl ? ctl.signal : undefined
@@ -2525,11 +2849,11 @@ def page_html():
   }
 
   function speakText(text, lang, btn) {
-    const useServer = serverTtsOk();
+    const useServer = serverTtsOk() && isOnline();   // the server voice needs internet
     if (!TTS_OK && !useServer) return false;
     stopSpeaking();
     lang = lang || chatLang;
-    const chunks = splitChunks(cleanForSpeech(text, lang));
+    const chunks = splitChunks(cleanForSpeech(text, lang), useServer ? 400 : 160);
     if (!chunks.length) return false;
     const gen = speakGen;
     if (btn) { speakingBtn = btn; btn.classList.add('speaking'); btn.title = L('stop_speaking_title'); }
@@ -2581,7 +2905,15 @@ def page_html():
   function speakBrowserChunk(text, gen, ctx, next) {
     if (gen !== speakGen) return;
     if (!TTS_OK) { next(); return; }
+    if (text.length > 170) {                      // a long server-sized chunk: re-split for the browser
+      const parts = splitChunks(text, 160);
+      if (parts.length > 1) { text = parts[0]; speakQueue.unshift(...parts.slice(1).map(p => ({text: p}))); ctx.server = false; }
+    }
     const info = ctx.info || (ctx.info = voiceFor(ctx.lang));
+    if (info.none) {                              // no usable voice: say so once, skip reading
+      if (!noVoiceNoteShown[ctx.lang]) { noVoiceNoteShown[ctx.lang] = true; showVoiceStatus(L('voice_no_local'), '', 9000); }
+      speakQueue = []; next(); return;
+    }
     if (info.fallback && !paNoteShown) {
       paNoteShown = true;
       showVoiceStatus(L('pa_voice_note'), '', 9000);
@@ -2602,7 +2934,7 @@ def page_html():
 
   // Auto read-aloud of a new bot message (only when the 🔊 toggle is on).
   function readAloud(wrap) {
-    if (!ttsOn || (!TTS_OK && !serverTtsOk()) || !wrap || !chatOpen) return false;
+    if (!ttsOn || (!TTS_OK && !(serverTtsOk() && isOnline())) || !wrap || !chatOpen) return false;
     return speakText(wrap._speakText, wrap._speakLang, wrap.querySelector('.replay-btn'));
   }
 
@@ -2616,7 +2948,7 @@ def page_html():
     b.setAttribute('aria-label', b.title);
   }
   function setHandsFree(on) {
-    handsFree = !!(on && SR);
+    handsFree = !!(on && (SR || REC_OK));
     hfMisses = 0;
     hfListenAfterSpeak = false;
     updateHfUi();
@@ -2664,18 +2996,24 @@ def page_html():
     restoreVoiceStatus();
     updateTtsUi();
     updateHfUi();
+    updateVoiceUi();
+    refreshVoiceCaps(true);            // on-device pack state for the new language
     document.querySelectorAll('#chat-messages .replay-btn').forEach(b => {
       b.title = L('replay_title'); b.setAttribute('aria-label', b.title);
     });
   }
 
   function initVoice() {
-    if (SR) { document.getElementById('chat-mic').style.display = ''; document.getElementById('chat-hf').style.display = ''; }
+    if (SR || REC_OK) { document.getElementById('chat-mic').style.display = ''; document.getElementById('chat-hf').style.display = ''; }
     if (!TTS_OK && typeof Audio !== 'function') document.getElementById('chat-panel').classList.add('no-tts');
     if (TTS_OK) {
       loadVoices();
-      try { window.speechSynthesis.onvoiceschanged = loadVoices; } catch (e) { /* ignore */ }
+      try { window.speechSynthesis.onvoiceschanged = () => { loadVoices(); updateVoiceUi(); }; } catch (e) { /* ignore */ }
     }
+    // Wi-Fi on/off: re-check the server voice and the indicator.
+    window.addEventListener('online', () => { serverTtsDownUntil = 0; refreshVoiceCaps(); });
+    window.addEventListener('offline', () => { updateVoiceUi(); refreshVoiceCaps(); });
+    refreshVoiceCaps();
     // Chrome keeps talking across a reload; stop speech and mic when the page goes away.
     window.addEventListener('pagehide', () => { stopSpeaking(); stopMic(true); });
   }
@@ -2788,6 +3126,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if path == "/voice_order.js":
+            # Mic / read-aloud fallback order for the chat (pure JS, tested with node).
+            try:
+                body = (Path(__file__).resolve().parent / "voice_order.js").read_bytes()
+            except Exception as e:
+                logging.error(f"/voice_order.js error: {e}")
+                body = b"/* voice order unavailable: the chat uses its built-in defaults */\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if path == "/api/live_strip":
             # Greeting strip: one real Agmarknet price per crop (live_strip.py, cached, time-boxed)
             lang = (parse_qs(parsed.query).get("lang") or ["en"])[0]
@@ -2808,6 +3160,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 info = {"status": "degraded", "error": str(e),
                         "configured_providers": ["offline"], "active_provider": "offline"}
             info["chat_enabled"] = CHAT_ENABLED
+            try:  # voice: online / offline-ready / not available (stt_server.py)
+                from stt_server import voice_health
+                info["voice"] = voice_health()
+            except Exception as e:
+                logging.error(f"/api/health voice error: {e}")
+                info["voice"] = {"status": "not available", "error": str(e)}
             self.send_json(info)
             return
 
@@ -2915,6 +3273,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path   = unquote(parsed.path)
+
+        if path == "/api/stt":
+            # Offline speech-to-text (stt_server.py, Vosk): body = 16 kHz mono 16-bit WAV from the
+            # browser, ?lang=en|hi|pa. Errors carry a code the chat turns into a localized message.
+            try:
+                import stt_server
+                lang = (parse_qs(parsed.query).get("lang") or ["en"])[0].strip().lower()
+                length = int(self.headers.get("Content-Length", 0) or 0)
+                if length > stt_server.MAX_BYTES:
+                    self.send_json({"error": "too_long"}, status=413)
+                    return
+                data = self.rfile.read(length) if length > 0 else b""
+                client_ip = self.headers.get("X-Forwarded-For", self.client_address[0])
+                if not stt_server.allow(client_ip):
+                    self.send_json({"error": "rate_limited"}, status=429)
+                    return
+                self.send_json(stt_server.transcribe(data, lang))
+            except Exception as e:
+                code, status = getattr(e, "code", None), getattr(e, "status", None)
+                if not (isinstance(code, str) and isinstance(status, int)):
+                    logging.error(f"/api/stt error: {e}")
+                    code, status = "stt_failed", 500
+                self.send_json({"error": code}, status=status)
+            return
 
         if path == "/api/tts":
             # Clear server-side voice for read-aloud (tts_server.py). Any failure -> 503 and the

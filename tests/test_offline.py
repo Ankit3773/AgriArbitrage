@@ -113,5 +113,5 @@ def test_farmer_mode_form(lang, word):
 
 def test_model_info_has_no_card():
     r = ask("How reliable are your predictions?")
-    assert r["tools_used"] == ["get_model_info"]
+    assert r["tools_used"] == ["get_data_info"] and "%" in r["reply"]   # trust answer (2026-12-07)
     assert r["card"] is None

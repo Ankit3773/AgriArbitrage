@@ -755,7 +755,9 @@ def cost(f, r, message, history):
     L, sub, crop, qty = r.lang, f.get("sub") or "route", f.get("crop"), f.get("quantity_qtl")
     origin = f.get("origin") or DEFAULT_BUY_MANDI
     target = f.get("target") or (f.get("place") if f.get("place") in SUPPORTED_SELL_MANDIS else None)
-    note = _assumed(f, r) if sub in ("freight", "route", "vehicle") else None
+    note = _assumed(f, r) if sub in ("freight", "route", "vehicle", "distance") else None
+    if sub == "distance":
+        return _distance(f, r, origin, note)
     info = r.call("get_cost_info", cost_info.tool_get_cost_info, kind=sub, crop=crop, origin_mandi=origin,
                   target_mandi=target, quantity_qtl=qty)
     rate = dict(rate=f"{info['freight_rs_per_qtl_km']:g}", fee=f"{info['mandi_fee_pct']:g}",
@@ -795,6 +797,32 @@ def cost(f, r, message, history):
         return _transport(f, r, origin, target, qty, note)
     return _compose(t(L, "co_freight_list", origin=r.n(origin), items=route_items(False)),
                     [t(L, "co_rate", **rate)], note)
+
+
+def _distance(f, r, origin, note):
+    """Road km origin -> target (or to every other supported mandi), the same km the sale answers use."""
+    import cost_model
+    L = r.lang
+    target = f.get("target") or f.get("place")
+    if target == origin and f.get("origin") is None:
+        target = None
+    rate = cost_model.FREIGHT_PER_QTL_KM
+    mandis = list(SUPPORTED_SELL_MANDIS) + [m for m in SUPPORTED_BUY_MANDIS if m not in SUPPORTED_SELL_MANDIS]
+    if target in mandis and target != origin:
+        res = r.call("get_distance", cost_model.tool_get_distance, from_mandi=origin, to_mandi=target)
+        if "error" not in res:
+            return _compose(t(L, "co_dist", origin=r.n(origin), mandi=r.n(target), km=res["distance_km"]),
+                            [t(L, "co_dist2", per=_money(res["freight_rs_per_qtl"]), rate=f"{rate:g}")], note)
+    rows = []
+    for m in mandis:
+        if m == origin:
+            continue
+        res = r.call("get_distance", cost_model.tool_get_distance, from_mandi=origin, to_mandi=m)
+        if "error" not in res:
+            rows.append(f"{r.n(m)} {res['distance_km']} {t(L, 'km_u')}")
+    return _compose(t(L, "co_dist_list", origin=r.n(origin), items=", ".join(rows)),
+                    [t(L, "co_rate", rate=f"{rate:g}", fee=f"{cost_model.MANDI_FEE_PCT * 100:g}",
+                       load=f"{cost_model.LOADING_COST_PER_QTL:g}")], note)
 
 
 def _transport(f, r, origin, target, qty, note):
@@ -990,6 +1018,244 @@ def unclear(f, r, message, history, out):
     return reply
 
 
+# ── Several crops, season / best month, money target (2026-12-07) ───────────
+def _month(L, m) -> str:
+    return t(L, "full_months").split(",")[int(m) - 1]
+
+
+def multi_crop(f, r, message, history):
+    """Every crop named, one short block each, then which to sell first and why. Never drops a crop."""
+    import multi_crop as mc
+    import sale_text
+    L = r.lang
+    cq = f.get("crop_qty") or ([(f["crop"], f.get("quantity_qtl"))] if f.get("crop") else [])
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    res = r.call("compare_crops", mc.tool_compare_crops, crops=[{"crop": c, "quantity_qtl": q} for c, q in cq],
+                 origin_mandi=origin)
+    if not isinstance(res, dict) or "error" in res:
+        r.drop("compare_crops")
+        return where_to_sell(f, r, message, history)
+    lines = []
+    for x in res["crops"]:
+        b, loc = x["best"], x["local"]
+        kw = dict(icon=ICONS.get(x["crop"], "🌱"), crop=r.n(x["crop"]), qty=_qty(x["quantity_qtl"], L))
+        if not b:
+            lines.append(t(L, "mc_none", **kw))
+        elif loc and loc is not b and loc.get("market") != b.get("market"):
+            lines.append(t(L, "mc_line", place=sale_text.place(b, L), total=sale_text.rs(b["net_total_rs"]),
+                           net=_money(b["net_rs_qtl"]), local=_money(loc["net_rs_qtl"]), **kw))
+        else:
+            lines.append(t(L, "mc_line_here", place=sale_text.place(b, L), total=sale_text.rs(b["net_total_rs"]),
+                           net=_money(b["net_rs_qtl"]), **kw))
+    first = next(x for x in res["crops"] if x["crop"] == res["first"])
+    other = next(x for x in res["crops"] if x["crop"] == res["compared_with"])
+    if res["reason"] == "perishable":
+        lines.append(t(L, "mc_first_perish", crop=r.n(first["crop"]), loss=f"{first['storage_loss_pct_per_day']:g}",
+                       other=r.n(other["crop"]), oloss=f"{other['storage_loss_pct_per_day']:g}"))
+    else:
+        lines.append(t(L, "mc_first_gain", crop=r.n(first["crop"]), gain=_money(first["gain_over_local_rs_qtl"]),
+                       other=r.n(other["crop"]), ogain=_money(other["gain_over_local_rs_qtl"] or 0)))
+    if any(x["crop"] == "Wheat" for x in res["crops"]):
+        lines.append(_msp_line(L))
+    notes = [n for n in (_assumed(f, r),
+                         t(L, "sa_qty_assumed", qty=sale_text.qty_text(10, L))
+                         if not all(x["quantity_given"] for x in res["crops"]) else None) if n]
+    if notes:
+        lines.append(" ".join(notes))
+    return "\n".join(lines)
+
+
+def season(f, r, message, history):
+    """Best / worst month from 2023-2026 history; or sell now vs hold until a month (wheat: MSP + storage)."""
+    import seasonality
+    L, crop = r.lang, f["crop"]
+    if f.get("sub") == "hold" and f.get("month"):
+        out = _hold(f, r, message, history)
+        if out:
+            return out
+    mandi = f.get("place") if f.get("src", {}).get("place") == "message" else None
+    res = r.call("get_seasonality", seasonality.tool_get_seasonality, crop=crop, mandi=mandi)
+    if not isinstance(res, dict) or "error" in res:
+        r.drop("get_seasonality")
+        return trend(dict(f, intent="trend"), r, message, history)
+    hi, lo = res["highest"], res["lowest"]
+    where = t(L, "se_all") if res["mandi"] == "all" else r.n(res["mandi"])
+    lines = [t(L, "se_best", icon=ICONS.get(crop, "🌱"), crop=r.n(crop), hi_m=_month(L, hi["month"]),
+               hi_p=_money(hi["avg_rs_qtl"]), lo_m=_month(L, lo["month"]), lo_p=_money(lo["avg_rs_qtl"]))]
+    import nearest_mandi as nm
+    now_m = nm._today().month
+    cur = next((x for x in res["months"] if x["month"] == now_m), None)
+    if cur:
+        lines.append(t(L, "se_now", m=_month(L, now_m), p=_money(cur["avg_rs_qtl"]), lo=_money(cur["low_year_rs_qtl"]),
+                       hi=_money(cur["high_year_rs_qtl"])))
+    lines.append(t(L, "se_src", where=where))
+    return "\n".join(lines)
+
+
+def _hold(f, r, message, history):
+    import seasonality
+    L, crop = r.lang, f["crop"]
+    res = r.call("hold_until", seasonality.tool_hold_until, crop=crop, month=f["month"],
+                 origin_mandi=f.get("origin") or DEFAULT_BUY_MANDI, quantity_qtl=f.get("quantity_qtl"))
+    if not isinstance(res, dict) or "error" in res or res.get("decision") in ("no_data", "no_price_now", None):
+        r.drop("hold_until")
+        return None
+    import sale_text
+    m = _month(L, res["month"])
+    now = res["now"]
+    kw = dict(crop=r.n(crop), m=m, place=sale_text.place(now, L), now=_money(now["net_rs_qtl"]),
+              later=_money(res["later_net_rs_qtl"]), gain=_money(abs(res["gain_rs_qtl"])))
+    lines = [t(L, "se_hold_wait" if res["decision"] == "hold" else "se_hold_sell", **kw)]
+    lo, hi = res.get("season_range_rs_qtl") or [None, None]
+    if res.get("later_basis") == "msp":
+        lines.append(t(L, "se_hold_msp", m=m, msp=_money(res["msp"]["msp_rs_qtl"]), season=res["msp"]["season"],
+                       avg=_money(res["season_avg_rs_qtl"]), lo=_money(lo), hi=_money(hi)))
+    elif res.get("season_avg_rs_qtl"):
+        lines.append(t(L, "se_hold_avg", m=m, avg=_money(res["season_avg_rs_qtl"]), lo=_money(lo), hi=_money(hi)))
+    cost = t(L, "se_hold_cost", days=t(L, "days", n=res["days"]), cost=_money(res["hold_cost_rs_qtl"]),
+             holding=_money(res["holding_rs_qtl"]), loss=_money(res["storage_loss_rs_qtl"]),
+             pct=f"{res['storage_loss_pct_per_day']:g}")
+    import intent_router as ir
+    if not seasonality.month_in(message) and ir._any(ir.normalize_text(message), ir.STORAGE_WORDS):
+        return "\n".join([cost, lines[0]])    # "storage da kharcha?" after a hold answer: the cost first, short
+    lines.append(cost)
+    lines.append(t(L, "se_unc_msp") if res.get("later_basis") == "msp" else
+                 t(L, "se_unc", worst=_money(res["later_worst_net_rs_qtl"])))
+    note = _assumed(f, r)
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
+def money_target(f, r, message, history):
+    """'Mujhe 2 lakh chahiye': quintals needed = amount / best net in hand per quintal (and locally, wheat at MSP)."""
+    import money_target as mt
+    import sale_text
+    L, crop = r.lang, f["crop"]
+    amount = f.get("amount")
+    if not amount:
+        return where_to_sell(dict(f, intent="where_to_sell"), r, message, history)
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    res = r.call("quantity_for_amount", mt.tool_quantity_for_amount, crop=crop, amount_rs=amount, origin_mandi=origin)
+    if not isinstance(res, dict) or "error" in res or not res.get("best"):
+        return t(L, "mt_none", crop=r.n(crop), amount=sale_text.rs(amount)) + "\n" + t(L, "of_src")
+    b = res["best"]
+    lines = [t(L, "mt_head", amount=sale_text.rs(amount), qty=_qty(res["quintals_needed"], L), crop=r.n(crop),
+               place=sale_text.place(b, L), net=_money(b["net_rs_qtl"]))]
+    if res.get("local"):
+        lines.append(t(L, "mt_local", qty=_qty(res["local"]["quintals_needed"], L),
+                       place=sale_text.place(res["local"], L), net=_money(res["local"]["net_rs_qtl"])))
+    if res.get("msp"):
+        lines.append(t(L, "mt_msp", qty=_qty(res["msp"]["quintals_needed"], L), msp=_money(res["msp"]["msp_rs_qtl"])))
+    note = _assumed(f, r)
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
+# ── Trader's offer and an upset farmer (2026-12-07) ──────────────────────────
+def _offer_price(f):
+    import offer_check
+    return next((p for p in f.get("prices") or [] if offer_check.MIN_OFFER <= p <= offer_check.MAX_OFFER), None)
+
+
+def offer_check(f, r, message, history):
+    """'Vyapari 1800 de raha hai': the offer vs the latest price at that mandi and the most money in hand elsewhere."""
+    import offer_check as oc
+    import sale_text
+    L, crop = r.lang, f["crop"]
+    offer = _offer_price(f)
+    if offer is None:  # the number got lost on the way: the plain price answer
+        return price_today(dict(f, intent="price_today"), r, message, history)
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    mandi = f.get("place") if f.get("place") in SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS else origin
+    res = r.call("check_offer", oc.tool_check_offer, crop=crop, offer_rs_qtl=offer, mandi=mandi, origin_mandi=origin,
+                 quantity_qtl=f.get("quantity_qtl"))
+    if not isinstance(res, dict) or "error" in res:
+        return price_today(dict(f, intent="price_today"), r, message, history)
+    o, c = _money(offer), r.n(crop)
+    ref = res.get("reference")
+    lines = []
+    stale = res.get("at_mandi_stale")
+    if not res.get("at_mandi"):
+        if stale:
+            lines.append(t(L, "of_stale", crop=c, mandi=r.n(mandi), price=_money(stale["price_rs_qtl"]),
+                           date=_date(stale["date"], L)))
+        else:
+            lines.append(t(L, "of_none", crop=c, mandi=r.n(mandi)))
+    if ref:
+        kw = dict(offer=o, crop=c, place=r.n(ref["mandi"]), price=_money(ref["price_rs_qtl"]), market=ref["market"],
+                  date=_date(ref["date"], L), gap=_money(abs(res["gap_rs_qtl"])))
+        head = t(L, "of_" + res["verdict"], **kw)
+        lines = [head] + lines
+    else:
+        lines.insert(0, t(L, "of_noref", offer=o, crop=c))
+    best = res.get("best_elsewhere")
+    if best:
+        bp = sale_text.place(best, L)
+        if res.get("best_gain_rs_qtl", 0) > 0:
+            lines.append(t(L, "of_better", place=bp, net=_money(best["net_rs_qtl"]),
+                           gain=_money(res["best_gain_rs_qtl"]), hand=_money(res["offer_in_hand_rs_qtl"])))
+        else:
+            lines.append(t(L, "of_keep", place=bp, net=_money(best["net_rs_qtl"]),
+                           hand=_money(res["offer_in_hand_rs_qtl"])))
+    if res.get("msp"):
+        d = res["msp"]["offer_minus_msp_rs_qtl"]
+        lines.append(t(L, "of_msp", msp=_money(res["msp"]["msp_rs_qtl"]), gap=_money(abs(d)),
+                       ab=t(L, "of_above" if d >= 0 else "of_below")))
+    lines.append(t(L, "of_src"))
+    note = _assumed(f, r) if not f.get("place") else None
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
+def distress(f, r, message, history, out):
+    """One calm line, at most 3 options from the tools, then the Kisan Call Centre. No bare price list."""
+    import msp_data
+    import nearest_mandi as nm
+    import sale_text
+    import sell_advisor
+    L, crop = r.lang, f.get("crop")
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    lines = [t(L, "ds_calm")]
+    opts = []
+    if crop:
+        qty = f.get("quantity_qtl")
+        best = r.call("get_best_sale", sell_advisor.tool_get_best_sale, crop=crop, quantity_qtl=qty,
+                      origin_mandi=origin)
+        b = best.get("best") if isinstance(best, dict) and "error" not in best else None
+        if b and b.get("kind") != "local" and best.get("local"):
+            opts.append(t(L, "ds_better", place=sale_text.place(b, L), net=_money(b["net_rs_qtl"]),
+                          local=_money(best["local"]["net_rs_qtl"])))
+        elif b:
+            opts.append(t(L, "ds_best_here", place=sale_text.place(b, L), net=_money(b["net_rs_qtl"])))
+        else:
+            r.drop("get_best_sale")
+        if crop == "Wheat":
+            opts.append(t(L, "ds_msp", msp=_money(nm.WHEAT_MSP_RS_QTL)))
+        else:
+            sw = r.call("get_sell_or_wait", sell_advisor.tool_get_sell_or_wait, crop=crop, quantity_qtl=qty,
+                        origin_mandi=origin, days=3)
+            w, err = (sw.get("wait"), sw.get("model_error")) if isinstance(sw, dict) else (None, None)
+            if w and err:
+                opts.append(t(L, "ds_wait", days=t(L, "days", n=sw["days"]), price=_money(w["price_rs_qtl"]),
+                              mape=f"{err['mape_pct']:g}"))
+            elif isinstance(sw, dict) and sw.get("break_even_rise_rs_qtl") is not None:
+                opts.append(t(L, "ds_wait_cost", days=t(L, "days", n=sw["days"]),
+                              cost=_money(sw["break_even_rise_rs_qtl"])))
+            else:
+                r.drop("get_sell_or_wait")
+    if not opts:
+        opts = [t(L, "ds_gen_mandi"), t(L, "ds_gen_wait"), t(L, "ds_msp", msp=_money(nm.WHEAT_MSP_RS_QTL))]
+    lines += [f"{i}. {o}" for i, o in enumerate(opts[:3], 1)]
+    lines.append(t(L, "ds_kcc", kcc=msp_data.kcc_number()))
+    c = r.n(crop) if crop else None
+    out["followups"] = ([r.chip("fu_where_crop", crop=c), r.chip("fu_wait")] if c else
+                        [r.chip("fu_where_crop", crop=r.n(x)) for x in SUPPORTED_CROPS[:3]])
+    return "\n".join(lines)
+
+
 # ── Chips ────────────────────────────────────────────────────────────────────
 def _best_sell_mandi(r):
     """The sell mandi the answer recommended (for the 'Cost to <mandi>?' chip)."""
@@ -1044,6 +1310,14 @@ def _chips(f, r, out) -> list:
         chips = [r.chip("fu_where_crop", crop=c)] if c else [r.chip("fu_where")]
         chips.append(r.chip("fu_fee") if f.get("sub") != "fee" else r.chip("fu_freight", mandi=r.n("Delhi")))
         return chips
+    if intent in ("season", "money_target") and c:
+        return [r.chip("fu_where_crop", crop=c), r.chip("fu_trend", crop=c), r.chip("fu_wait")]
+    if intent == "multi_crop":
+        return [r.chip("fu_where_crop", crop=r.n(x)) for x, _ in (f.get("crop_qty") or [])[:3]]
+    if intent == "truck_share":
+        return ([r.chip("fu_where_crop", crop=c)] if c else [r.chip("fu_where")]) + [r.chip("fu_fee")]
+    if intent == "offer_check" and c:
+        return [r.chip("fu_where_crop", crop=c), r.chip("fu_wait"), r.chip("fu_trend", crop=c)]
     if intent == "msp":
         chips = [r.chip("fu_proc")] if f.get("sub") != "procurement" else []
         return chips + [r.chip("fu_where_crop", crop=r.n("Wheat")), r.chip("fu_prices_in", mandi=r.n(origin))]
@@ -1055,10 +1329,134 @@ def _chips(f, r, out) -> list:
 
 
 # ── Entry ────────────────────────────────────────────────────────────────────
+# ── Truck sharing, paperwork, trust (2026-12-07) ────────────────────────────
+def truck_share(f, r, message, history):
+    """Several farmers in one vehicle: tier for the total, each one's freight alone vs shared, the saving."""
+    import sale_text
+    import truck_share as ts
+    L = r.lang
+    shares = f.get("shares") or []
+    if len(shares) < 2:
+        q = f.get("quantity_qtl")
+        shares = ts.parse_shares(f"{q:g} quintal")["shares"] if q else []
+    origin = f.get("origin") or DEFAULT_BUY_MANDI
+    res = r.call("share_truck", ts.tool_share_truck, shares=shares, origin_mandi=origin, crop=f.get("crop"),
+                 to_mandi=f.get("target"))
+    if not isinstance(res, dict) or "error" in res:
+        r.drop("share_truck")
+        return t(L, "ask_share_qty")
+    dest = res["destination"]
+    if res.get("local"):
+        return t(L, "sh_local", crop=r.n(f.get("crop")), place=sale_text.place(dest, L))
+    place = sale_text.place(dest, L) if dest.get("kind") not in ("target", "default") else r.n(dest["mandi"])
+    lines = [t(L, "sh_head", total=_qty(res["total_qtl"], L), place=place, km=f"{res['distance_km']:g}",
+               veh=sale_text.vehicles(res["shared_plan"], L), freight=sale_text.rs(res["shared_total_rs"]))]
+    fs = res["farmers"]
+    if len({x["quantity_qtl"] for x in fs}) == 1:
+        x = fs[0]
+        lines.append(t(L, "sh_each_same", n=len(fs), q=_qty(x["quantity_qtl"], L), alone=sale_text.rs(x["alone_rs"]),
+                       veh=sale_text.vehicles(x["alone_plan"], L), shared=sale_text.rs(x["shared_rs"]),
+                       save=sale_text.rs(x["saving_rs"])))
+    else:
+        for i, x in enumerate(fs[:4], 1):
+            lines.append(t(L, "sh_each", i=i, q=_qty(x["quantity_qtl"], L), alone=sale_text.rs(x["alone_rs"]),
+                           veh=sale_text.vehicles(x["alone_plan"], L), shared=sale_text.rs(x["shared_rs"]),
+                           save=sale_text.rs(x["saving_rs"])))
+        if res["saving_total_rs"] > 0:
+            lines.append(t(L, "sh_total", save=sale_text.rs(res["saving_total_rs"])))
+    if res["saving_total_rs"] <= 0:
+        lines.append(t(L, "sh_none"))
+    lines.append(t(L, "sh_basis", rate=f"{res['rate_rs_per_qtl_km']:g}"))
+    if f.get("split") in ("equal", "two"):
+        lines.append(t(L, "sh_" + f["split"], total=_qty(res["total_qtl"], L), n=len(fs)))
+    note = _assumed(f, r)
+    if note:
+        lines.append(note)
+    return "\n".join(lines)
+
+
+def paperwork(f, r, message, history, out):
+    """Payment timing / J-form / eNAM / payment dispute: honest line + who to ask + a chip back to prices."""
+    import msp_data
+    L, sub = r.lang, f.get("sub") or "papers"
+    kcc = msp_data.kcc_number()
+    refer = {"dispute": "pw_refer_dispute", "enam": "pw_refer_enam"}.get(sub, "pw_refer")
+    mandi = f.get("place") if f.get("place") in SUPPORTED_BUY_MANDIS + SUPPORTED_SELL_MANDIS else \
+        (f.get("origin") or DEFAULT_BUY_MANDI)
+    out["followups"] = [r.chip("fu_prices_in", mandi=r.n(mandi)), r.chip("fu_where")]
+    return "\n".join([t(L, "pw_" + sub), t(L, refer, kcc=kcc)])
+
+
+def trust(f, r, message, history, out):
+    """Where prices come from, how right the estimates are, the 7-day limit, live vs estimate."""
+    import help_desk
+    import sale_text
+    L, sub, crop = r.lang, f.get("sub") or "source", f.get("crop")
+    info = r.call("get_data_info", help_desk.tool_get_data_info)
+    err = info.get("error_by_horizon") or {}
+    mandi = f.get("place") or f.get("origin") or DEFAULT_BUY_MANDI
+    chips = [r.chip("fu_prices_in", mandi=r.n(mandi))]
+    lines = []
+    if sub == "source":
+        lines.append(t(L, "tr_source"))
+        if info.get("history_from"):
+            lines.append(t(L, "tr_dates", start=_date(info["history_from"], L), end=_date(info["history_to"], L)))
+        if info.get("model"):
+            lines.append(t(L, "tr_model_demo" if info.get("data_source") == "synthetic" else "tr_model",
+                           model=info["model"]))
+        chips.append(r.chip("fu_accuracy"))
+    elif sub == "accuracy":
+        if all(h in err for h in (1, 3, 7)):
+            lines.append(t(L, "tr_acc_head"))
+            lines.append(t(L, "tr_acc_line", h1=t(L, "tr_h1"), h3=t(L, "tr_h3"), h7=t(L, "tr_h7"),
+                           p1=f"{round(err[1]):g}", p3=f"{round(err[3]):g}", p7=f"{round(err[7]):g}"))
+            p = err[3] / 100
+            lines.append(t(L, "tr_acc_eg", lo=sale_text.rs(1000 * (1 - p)), hi=sale_text.rs(1000 * (1 + p))))
+        elif info.get("overall_error_pct") is not None:
+            lines.append(t(L, "tr_acc_one", p=f"{round(info['overall_error_pct']):g}"))
+        else:
+            lines.append(t(L, "tr_acc_none"))
+        if info.get("data_source") == "synthetic":
+            lines.append(t(L, "tr_model_demo", model=info.get("model") or "price"))
+        lines.append(t(L, "tr_acc_live"))
+        chips.append(r.chip("fu_source"))
+    elif sub == "horizon":
+        lines.append(t(L, "tr_horizon"))
+        if crop:
+            import nearest_mandi as nm
+            import seasonality
+            nxt = nm._today().month % 12 + 1
+            sea = r.call("get_seasonality", seasonality.tool_get_seasonality, crop=crop)
+            row = next((x for x in (sea or {}).get("months") or [] if x["month"] == nxt), None) \
+                if isinstance(sea, dict) and "error" not in sea else None
+            if row:
+                lines.append(t(L, "tr_horizon_season", crop=r.n(crop), m=_month(L, nxt), avg=_money(row["avg_rs_qtl"]),
+                               lo=_money(row["low_year_rs_qtl"]), hi=_money(row["high_year_rs_qtl"])))
+            else:
+                r.drop("get_seasonality")
+            chips.insert(0, r.chip("fu_tomorrow", crop=r.n(crop)))
+        else:
+            lines.append(t(L, "tr_horizon_ask"))
+            chips.append(r.chip("fu_tomorrow", crop=r.n(SUPPORTED_CROPS[0])))
+    else:  # certain
+        lines.append(t(L, "tr_certain"))
+        lines.append(t(L, "tr_certain_live"))
+        if 3 in err:
+            lines.append(t(L, "tr_certain_est", p=f"{round(err[3]):g}", h=t(L, "tr_h3")))
+        elif info.get("overall_error_pct") is not None:
+            lines.append(t(L, "tr_certain_est1", p=f"{round(info['overall_error_pct']):g}"))
+        lines.append(t(L, "tr_certain_check"))
+        chips.append(r.chip("fu_accuracy"))
+    out["followups"] = chips[:3]
+    return "\n".join(lines)
+
+
 HANDLERS = {"price_today": price_today, "mandi_overview": mandi_overview, "compare": compare, "trend": trend,
             "where_to_sell": where_to_sell, "earnings": earnings, "sell_or_wait": sell_or_wait, "cost": cost,
-            "storage": storage, "msp": msp, "mandi_info": mandi_info}
-SPECIAL = {"smalltalk": smalltalk, "out_of_scope": out_of_scope, "unclear": unclear}
+            "storage": storage, "msp": msp, "mandi_info": mandi_info, "offer_check": offer_check,
+            "multi_crop": multi_crop, "season": season, "money_target": money_target, "truck_share": truck_share}
+SPECIAL = {"smalltalk": smalltalk, "out_of_scope": out_of_scope, "unclear": unclear, "distress": distress,
+           "paperwork": paperwork, "trust": trust}
 
 
 def _dispatch(f, r, message, history, out):
@@ -1085,6 +1483,9 @@ def answer(frame: dict, message: str, history: list | None = None, lang: str = "
     except Exception as e:  # never let one handler crash the chat
         logging.exception(f"farmer_answers failed for {frame.get('intent')}: {e}")
         reply = t(lang, "generic_err")
+    if frame.get("unit_conv") and frame.get("count") and frame.get("unit_kg") and frame.get("quantity_qtl"):
+        reply = t(lang, "unit_conv", n=f"{frame['count']:g}", unit=t(lang, "unit_name_" + frame["unit"]),
+                  kg=f"{frame['unit_kg']:g}", q=_qty(frame["quantity_qtl"], lang)) + "\n" + reply
     try:
         chips = _chips(frame, r, out)
     except Exception as e:  # chips are optional

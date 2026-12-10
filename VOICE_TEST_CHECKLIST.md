@@ -152,14 +152,13 @@ Chrome normally have **no Punjabi voice** of their own.
 - [ ] Sending more than 10 messages within a minute still shows the rate-limit reply (and it is read aloud).
 - [ ] "📊 Based on: …" lines still appear under replies that used tools.
 
-## 12. Unsupported browser
+## 12. Browsers without Web Speech
 
-- [ ] Open http://localhost:8000 in **Firefox** (no speech recognition).
-- [ ] The 🎤 button is hidden and one line under the messages says "🎤 Voice input needs Google Chrome.
-      Use Chrome for voice." in the picker language.
-- [ ] Typing and sending still work. Read-aloud still works if Firefox has voices.
-- [ ] Safari: mic may work (it ships `webkitSpeechRecognition`); if not, the localized "Voice input stopped"
-      message appears and typing still works.
+- [ ] Open http://localhost:8000 in **Firefox** (no speech recognition). With Vosk set up (section 14),
+      the 🎤 button shows and records through `/api/stt` (English and Hindi). Without Vosk, tapping it
+      says "Offline voice input is not set up on this computer. Please type your question."
+- [ ] A browser that cannot record at all hides the 🎤 button and shows the localized "Use Chrome" line.
+- [ ] Typing and sending still work. Read-aloud still works if the browser has voices.
 
 ## 13. Hands-free (phase 7)
 
@@ -173,9 +172,92 @@ Chrome normally have **no Punjabi voice** of their own.
 - [ ] Closing the chat panel, or tapping 🗣️ again, turns hands-free off and stops the mic.
 - [ ] Blocked mic permission: the usual mic error shows and hands-free switches off (no loop).
 
+## 14. Offline voice check (Wi-Fi OFF, Chrome)
+
+Goal: ask by voice and hear the answer with **no internet**, in English, Hindi and Punjabi.
+
+### What works offline, and what does not (checked 2026-12-10 from the official docs)
+
+| | English | Hindi | Punjabi |
+|---|---|---|---|
+| Mic, Chrome on-device pack (`SpeechRecognition.available/install`, `processLocally`) | if Chrome offers the pack | if Chrome offers the pack | only if Chrome offers a pa-IN pack (not seen so far) |
+| Mic, local `/api/stt` (Vosk) | ✅ vosk-model-small-en-in-0.4 (36 MB) | ✅ vosk-model-small-hi-0.22 (42 MB) | ❌ no Vosk model exists; the chat says so and asks to type |
+| Read-aloud, local Mac voice (`localService === true`) | ✅ Rishi / Aman / Tara | ✅ Lekha | ⚠️ no Punjabi voice on macOS: read with Lekha (Hindi) after Gurmukhi → Devanagari, one-time note |
+| Read-aloud, edge-tts / Google voice (`/api/tts`) | online only | online only | online only |
+
+Sources:
+- Vosk model list: https://alphacephei.com/vosk/models — Indian English `vosk-model-small-en-in-0.4` (36M,
+  Apache 2.0) and `vosk-model-en-in-0.5` (1G); Hindi `vosk-model-small-hi-0.22` (42M) and `vosk-model-hi-0.22`
+  (1.5G); **no Punjabi model** in the list (Gujarati and Telugu are there, Punjabi is not).
+- faster-whisper: https://github.com/SYSTRAN/faster-whisper — a CTranslate2 reimplementation of OpenAI Whisper;
+  models download from the Hugging Face Hub on first use (`download_root`, `local_files_only` in
+  `faster_whisper/transcribe.py`). Whisper's tokenizer lists `"pa": "punjabi"`
+  (https://github.com/openai/whisper/blob/main/whisper/tokenizer.py), but the Whisper paper's FLEURS table
+  (https://arxiv.org/abs/2212.04356, Appendix D.2.4) gives **Punjabi WER 101.5 % (base) and 103.6 % (small)**,
+  and still 102.8 % for large: it does not transcribe Punjabi usefully at any size. Hindi is 101.1 % (base),
+  38.4 % (small); English 8.9 % (base), 6.1 % (small).
+- Web Speech API on-device recognition: https://webaudio.github.io/web-speech-api/ — static
+  `SpeechRecognition.available({langs, processLocally})` → `"unavailable" | "downloadable" | "downloading" |
+  "available"`, `SpeechRecognition.install({langs, processLocally})` → `Promise<boolean>` (needs a tap), instance
+  attribute `processLocally`. Errors `service-not-allowed` / `language-not-supported` when the pack is missing.
+  The spec lets `available()` answer `"downloadable"` even when the pack is already there (privacy masking), so
+  the download button can appear once more; tapping it then finishes at once.
+
+**Why Vosk and not faster-whisper:** both languages that can work offline (en, hi) fit in ~80 MB with Vosk and
+run fast on a laptop CPU; its Python package is a plain `py3-none` wheel. faster-whisper `small` is ~0.5 GB,
+needs the compiled `ctranslate2` package for this Python (3.14), is weaker than Vosk for Hindi at the `base`
+size (101 % WER), and gives Punjabi nothing either. Neither engine can do Punjabi offline.
+
+### One-time setup (while online)
+
+```bash
+source .venv/bin/activate
+pip install vosk
+python3 stt_setup.py          # downloads both models into models/vosk/ (git-ignored); --check prints status
+```
+
+Then restart `python3 dashboard.py`. `curl -s localhost:8000/api/health` should show
+`"voice": {"status": "online", ... "stt": {"ready": ["en", "hi"], "langs": {"pa": "unsupported", ...}}}`.
+`STT_SERVER=0` in `.env` turns the local mic off.
+
+- [ ] In Chrome, open the chat in **English** while online. If a "⬇️ Download offline voice pack" button shows
+      under the messages, tap it and wait for "✅ Offline voice pack ready". Repeat for **Hindi** and
+      **Punjabi** (the button only shows if Chrome offers that pack; older Chrome never shows it).
+- [ ] The chat header shows "🟢 Voice: online". Hover it: the tooltip says whether mic and read-aloud are
+      ready offline (✓ / ✗).
+
+### With Wi-Fi OFF
+
+Turn Wi-Fi off (keep the dashboard running; `localhost` still works). Reload the page.
+
+- [ ] Header shows "🟡 Voice: offline-ready" in English and Hindi. In Punjabi it shows "⚪ Voice: not available"
+      unless Chrome installed a Punjabi pack.
+- [ ] **English mic:** tap 🎤. The status line says "Listening (offline)…". Say "What is the potato price in
+      Amritsar". It stops by itself after a short silence, shows "Understanding what you said…", fills the box
+      and sends. (With a Chrome on-device pack, the live words appear while you speak instead.)
+- [ ] **Hindi mic:** switch to हिन्दी, tap 🎤, say "अमृतसर में आलू का भाव क्या है". Text arrives in Devanagari and is sent.
+- [ ] **Punjabi mic:** switch to ਪੰਜਾਬੀ, tap 🎤. Without a Chrome pack it says, in Punjabi, that offline voice
+      input is not available for Punjabi and asks to type. Nothing hangs; typing works.
+- [ ] **Read-aloud offline:** every reply is read with a Mac voice (English: Rishi/Aman/Tara, Hindi: Lekha).
+      No 12-second pause first: the server voice is skipped while the browser is offline.
+- [ ] **Punjabi read-aloud:** the first Punjabi reply shows the one-time note "No Punjabi voice on this device,
+      so Punjabi replies are read with a Hindi voice" and is read by Lekha. The note does not repeat.
+- [ ] A language with no local voice at all (e.g. remove Lekha in macOS Settings → Accessibility → Spoken
+      Content): one note "No offline voice for this language on this device"; the reply stays on screen.
+- [ ] Hands-free 🗣️ works offline too: after a reply is read, the offline mic starts again.
+- [ ] Numbers in the typed box and the spoken reply match the card (nothing is changed by voice).
+- [ ] `curl -s localhost:8000/api/health` shows `"voice": {"status": "offline-ready", "internet": false, ...}`.
+
+### Wi-Fi back ON
+
+- [ ] Within a few seconds the header returns to "🟢 Voice: online" and the next reply uses the clear server
+      voice again (edge-tts / Google).
+
 ## Notes
 
-- Voice is purely in the browser. The server, `/api/chat` and `run_chat` are unchanged by phase 4.
+- Voice was purely in the browser in phase 4. Since 2026-12-10 the server also offers `POST /api/stt`
+  (offline Vosk mic, `stt_server.py`) and `voice` in `/api/health`; the order lives in `voice_order.js`
+  (tested by `tests/test_voice_order.py`). `/api/chat` and `run_chat` are unchanged by voice.
 - Read-aloud never changes numbers: it only removes markdown/emoji/links and expands unit abbreviations
   (`/qtl` → "per quintal", `किमी` → "किलोमीटर", `ਕਿ.ਮੀ.` → "ਕਿਲੋਮੀਟਰ"). The Gurmukhi → Devanagari
   conversion for the Hindi-voice fallback only touches Gurmukhi letters; digits stay as they are.

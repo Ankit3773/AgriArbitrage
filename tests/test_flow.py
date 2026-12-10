@@ -115,7 +115,8 @@ def test_unclear_answer_asks_the_same_item_again():
 def test_new_question_replaces_the_open_one():
     r = ask("How much will I earn from onion from Amritsar?")
     r2 = ask("How accurate is this?", "en", [], pending=r["pending"])
-    assert r2["tools_used"] == ["get_model_info"] and r2["pending"] is None
+    # 2026-12-07: accuracy questions get the trust answer (model error in simple words, tests/test_units_share_help.py)
+    assert r2["tools_used"] == ["get_data_info"] and r2["pending"] is None and "%" in r2["reply"]
 
 
 def test_profit_question_keeps_prices_through_the_flow():
