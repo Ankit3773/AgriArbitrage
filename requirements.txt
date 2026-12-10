@@ -10,3 +10,4 @@ python-dotenv>=1.0.0
 google-genai>=3.0.0
 pytest>=8.0
 edge-tts>=7.0          # optional: natural neural read-aloud voices (falls back to Google voice without it)
+vosk>=0.3.45           # optional: offline mic (POST /api/stt); then run python3 stt_setup.py once
