@@ -911,6 +911,11 @@ def page_html():
       cursor: pointer; margin: 0 4px;
     }
     .replay-btn:hover { color: var(--green); border-color: var(--green2); }
+    .share-btn {
+      background: none; border: 1px solid var(--border); border-radius: 12px; padding: 0 8px;
+      font-size: 12px; line-height: 20px; cursor: pointer; margin: 0 4px 0 0;
+    }
+    .share-btn:hover { border-color: #25d366; }
     .replay-btn.speaking { color: white; background: var(--green2); border-color: var(--green2); }
     .no-tts #chat-tts, .no-tts .replay-btn, .no-tts .ac-suno { display: none; }
 
@@ -1411,11 +1416,17 @@ def page_html():
         speakText(wrap._speakText, wrap._speakLang, rb);
       };
       wrap.appendChild(rb);
+      // Answers without a card (MSP, offer check, season, ...) get a small WhatsApp button next to 🔊.
+      if (!card && !isWelcome && /\d/.test(text)) {
+        try { wrap.appendChild(shareButton(() => replyShareText(text, null), true)); } catch (e) {}
+      }
     }
 
     if (role === 'assistant' && card) {
       try {
-        wrap.appendChild(renderCard(card));
+        const cardEl = renderCard(card);
+        if (!cardEl.querySelector('.ac-share')) cardEl.appendChild(shareButton(() => replyShareText(text, card)));
+        wrap.appendChild(cardEl);
         wrap.classList.add('has-card');
       } catch (e) { /* a broken card must never hide the text reply */ }
     }
@@ -1830,6 +1841,29 @@ def page_html():
     return box;
   }
 
+  // WhatsApp share (restored 2026-12-10): every card type gets the button; the text is built when tapped.
+  function openWhatsApp(text) {
+    const url = 'https://wa.me/?text=' + encodeURIComponent(text);
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) location.href = url;
+  }
+  function shareButton(getText, small) {
+    const sh = el('button', small ? 'share-btn' : 'ac-share', small ? '🟢' : '🟢 ' + CL('share'));
+    sh.type = 'button';
+    sh.title = CL('share'); sh.setAttribute('aria-label', CL('share'));
+    sh.onclick = () => { try { openWhatsApp(getText()); } catch (e) {} };
+    return sh;
+  }
+  // Share text for cards without their own builder (sale, nearby, compare, trend, overview) and for
+  // card-less answers: the reply exactly as shown (same numbers), WhatsApp bold, plus the date.
+  function replyShareText(text, card) {
+    const name = card ? (card.crop_label ? (CROP_ICON[card.crop] || '') + ' ' + card.crop_label : (card.title || '')) : '';
+    const head = name ? fill(CL('share_head'), {crop: String(name).trim()}) : '🌾 AgriBot';
+    const body = String(text || '').replace(/\*\*(.*?)\*\*/g, '*$1*').trim();
+    const date = (card && card.as_of) || new Date().toISOString().slice(0, 10);
+    return [head, body, fill(CL('share_date'), {date: date})].join('\n');
+  }
+
   function renderCard(card) {
     if (card && card.type === 'sale') return renderSaleCard(card);
     if (card && card.type === 'nearby') return renderNearbyCard(card);
@@ -2063,14 +2097,7 @@ def page_html():
     }
 
     // WhatsApp share: localized summary with crop, quantity, best market, net amount, data source, date
-    const sh = el('button', 'ac-share', '🟢 ' + CL('share'));
-    sh.type = 'button';
-    sh.onclick = () => {
-      const url = 'https://wa.me/?text=' + encodeURIComponent(shareText(card));
-      const w = window.open(url, '_blank', 'noopener');
-      if (!w) location.href = url;
-    };
-    box.appendChild(sh);
+    box.appendChild(shareButton(() => shareText(card)));
 
     setQty(card.quantity_qtl);
     return box;
